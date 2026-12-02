@@ -3,8 +3,9 @@
 import { useState, type FormEvent } from "react";
 import { Field, PasswordInput } from "@/components/auth/fields";
 import { SaveButton, Saved, accountPanel, type SaveStatus } from "./accountParts";
+import { changePassword } from "@/lib/password";
 
-// Change password card shared by every role's My Profile page.
+// Change password card shared by every role's My Profile page. Saves to Supabase Auth.
 
 type Pw = { current: string; next: string; confirm: string };
 const emptyPw: Pw = { current: "", next: "", confirm: "" };
@@ -22,11 +23,13 @@ export default function ChangePasswordForm() {
   const [pw, setPw] = useState<Pw>(emptyPw);
   const [errors, setErrors] = useState<Partial<Pw>>({});
   const [status, setStatus] = useState<SaveStatus>("idle");
+  const [formError, setFormError] = useState<string>();
 
   const setField = (k: keyof Pw, v: string) => {
     const next = { ...pw, [k]: v };
     setPw(next);
     setStatus("idle");
+    setFormError(undefined);
     if (Object.keys(errors).length) setErrors(validatePw(next));
   };
 
@@ -40,8 +43,16 @@ export default function ChangePasswordForm() {
       return;
     }
     setStatus("saving");
-    // Front-end phase: simulate the request.
-    await new Promise((r) => setTimeout(r, 700));
+    setFormError(undefined);
+    const result = await changePassword(pw.current, pw.next);
+    if (!result.ok) {
+      setStatus("idle");
+      if (result.field) {
+        setErrors({ [result.field]: result.message });
+        document.getElementById(`pw-${result.field}`)?.focus();
+      } else setFormError(result.message);
+      return;
+    }
     setPw(emptyPw);
     setStatus("saved");
   };
@@ -66,6 +77,7 @@ export default function ChangePasswordForm() {
       </div>
 
       <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+        {formError && <p role="alert" className="text-[.85rem] font-semibold text-danger">{formError}</p>}
         <Saved show={status === "saved"} text="Password changed." />
         <SaveButton status={status} label="Update password" />
       </div>
