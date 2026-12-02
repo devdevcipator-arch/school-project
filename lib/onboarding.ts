@@ -5,6 +5,7 @@
 // Front-end phase: defaults mirror the current mock constants; replace with the API in the backend phase.
 
 import { supabase } from "./supabase";
+import { refreshPrincipalAccount } from "./principalAccount";
 import { teachers } from "./teachers";
 
 /* ---------------- Supabase: public.users (one row per auth user, same id, created on Sign Up) ---------------- */
@@ -27,6 +28,7 @@ export async function saveSchoolStep(s: Onboarding["school"]): Promise<string | 
     .select("id");
   if (error) return "Could not save your school details. Please try again.";
   if (!data?.length) return "No school is linked to this account yet. Please contact support.";
+  refreshPrincipalAccount();
   return null;
 }
 
