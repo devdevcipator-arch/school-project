@@ -2,11 +2,10 @@
 
 import { useSyncExternalStore } from "react";
 
-export type TeacherStatus = "in" | "break" | "out";
+export type TeacherStatus = "in" | "out";
 
 const statuses: { key: TeacherStatus; label: string }[] = [
   { key: "in", label: "Checked in" },
-  { key: "break", label: "Break" },
   { key: "out", label: "Checked out" },
 ];
 
@@ -20,7 +19,7 @@ const read = (): TeacherStatus => {
   if (current) return current;
   try {
     const v = sessionStorage.getItem(KEY);
-    current = v === "break" || v === "out" ? v : "in";
+    current = v === "out" ? v : "in";
   } catch {
     current = "in";
   }
@@ -42,11 +41,11 @@ const subscribe = (l: () => void) => {
 
 export const useTeacherStatus = () => useSyncExternalStore(subscribe, read, () => "in" as TeacherStatus);
 
-/** Checked in / Break / Checked out segmented switch for the dark hero bars. */
+/** Checked in / Checked out segmented switch for the dark hero bars. */
 export default function StatusSwitch({ className = "" }: { className?: string }) {
   const status = useTeacherStatus();
   return (
-    <div role="radiogroup" aria-label="Today's status" className={`grid w-full grid-cols-3 gap-1 rounded-xl border border-surface/20 bg-surface/10 p-1 sm:w-[390px] ${className}`}>
+    <div role="radiogroup" aria-label="Today's status" className={`grid w-full grid-cols-2 gap-1 rounded-xl border border-surface/20 bg-surface/10 p-1 sm:w-[280px] ${className}`}>
       {statuses.map((x) => (
         <button
           key={x.key}
