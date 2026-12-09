@@ -65,6 +65,20 @@ function TalentCard({ t, ...actions }: Actions & { t: Talent }) {
         <ClassBadge section={s.section} />
       </div>
 
+      <dl className="mt-4 grid gap-2 border-t border-ink/8 pt-4 text-[.84rem]">
+        <div className="flex items-center justify-between gap-3">
+          <dt className="shrink-0 text-ink/55">Talent category</dt>
+          <dd className="flex min-w-0 items-center gap-1.5 font-bold">
+            <span aria-hidden className={`size-2 shrink-0 rounded-full ${categoryTone(t.primary.category).dot}`} />
+            <span className="truncate">{t.primary.category}</span>
+          </dd>
+        </div>
+        <div className="flex items-center justify-between gap-3">
+          <dt className="shrink-0 text-ink/55">Specific skill</dt>
+          <dd className="min-w-0 truncate font-bold">{t.primary.skill}</dd>
+        </div>
+      </dl>
+
       <div className="mt-4 border-t border-ink/8 pt-4">
         <ViewButton t={t} {...actions} />
       </div>
