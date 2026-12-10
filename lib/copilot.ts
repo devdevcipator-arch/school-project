@@ -181,7 +181,7 @@ export type DraftAction =
   | { type: "announcement"; title: string; body: string; audience: "school" | "staff" | "students"; priority: "normal" | "important" | "urgent" }
   // Teacher copilot actions, limited to the teacher's own classes.
   | { type: "quiz"; topic: string; section: string; subject: string; count: number; difficulty: "Easy" | "Medium" | "Hard" | "Adaptive" }
-  | { type: "class-notice"; section: string; title: string; body: string; audience: "students" | "parents"; priority: "normal" | "important" | "urgent" }
+  | { type: "class-notice"; section: string; title: string; body: string; priority: "normal" | "important" | "urgent" }
   | { type: "remark"; studentId: string; student: string; section: string; text: string };
 
 export type Reply = {

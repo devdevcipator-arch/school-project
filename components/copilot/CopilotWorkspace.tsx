@@ -115,7 +115,7 @@ export default function CopilotWorkspace({ persona: key = "principal" }: { perso
       };
       setMessages((m) => [...m, { id: uid("r"), from: "ai", text: paper.text, reply: paper }]);
     } else if (d.type === "class-notice") {
-      const to = `${d.audience === "parents" ? "parents of" : "students of"} ${sectionLabel(d.section)}`;
+      const to = `students of ${sectionLabel(d.section)}`;
       settle(id, "executed", `Notice "${d.title}" sent to ${to}${d.priority !== "normal" ? ` as ${d.priority}` : ""}.`);
     } else if (d.type === "remark") {
       navigator.clipboard?.writeText(d.text).catch(() => {});

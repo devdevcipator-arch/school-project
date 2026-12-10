@@ -189,7 +189,9 @@ create table public.fee_payments (
 -- 5. Announcements
 -- ---------------------------------------------------------------------
 -- Principal composer; students/teachers read in their Notices feed.
--- targets = grades ('Grade 9'), only when audience = 'classes'.
+-- Teachers send class notices (AI page) only to the students of their own
+-- class: audience = 'classes', targets = their section, e.g. '10-A'.
+-- targets = grades ('Grade 9') or sections ('10-A'), only when audience = 'classes'.
 -- date = publish time, scheduled time, or last edit for drafts.
 create table public.notices (
   id          uuid primary key default gen_random_uuid(),
@@ -413,7 +415,8 @@ $$;
 --   principal  : full access to every row where school = my_school()
 --   teacher    : read school rows; write attendance, class fees, assessments,
 --                reports, talents, resources for own classes; own leave and
---                own check-in/out
+--                own check-in/out; class notices (audience 'classes') to the
+--                students of their own class only, never parents
 --   student    : read own row, own attendance, own fee status, own reports,
 --                own talent, assessments + notices for own class, resources
 --   anonymous  : insert into contact_messages only

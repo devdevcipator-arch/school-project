@@ -217,12 +217,6 @@ export default function ActionCard({
                 ))}
               </select>
             </Field>
-            <Field id={f("audience")} label="Send to">
-              <select id={f("audience")} value={d.audience} onChange={(e) => set({ audience: e.target.value as typeof d.audience })} className={`${input()} cursor-pointer`}>
-                <option value="students">Students of this class</option>
-                <option value="parents">Parents of this class</option>
-              </select>
-            </Field>
           </>
         )}
         {d.type === "remark" && (

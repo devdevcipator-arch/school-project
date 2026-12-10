@@ -227,20 +227,19 @@ function actionReply(raw: string, q: string): Reply | null {
       action: { type: "quiz", topic: topic ? title(topic) : "", section, subject: sectionSubjects(section).includes(subject) ? subject : sectionSubjects(section)[0], count: Math.min(30, Math.max(3, count)), difficulty },
     };
   }
-  if (has(q, /(notice|announce|message|notify|inform|remind|letter)/) && has(q, /(draft|send|post|write|create|prepare|class|parent)/)) {
+  if (has(q, /(notice|announce|message|notify|inform|remind|letter)/) && has(q, /(draft|send|post|write|create|prepare|class|student)/)) {
     const c = myClass(q);
     if (c.foreign) return outside(c.foreign);
     const about = raw.match(/\babout\s+(.+?)$/i)?.[1]?.replace(/[.?!]+$/, "").trim() ?? "Class update";
-    const parents = has(q, /(parent|guardian|home)/);
+    // Class notices go only to the students of the teacher's own class.
     return {
-      text: `I drafted a notice for ${parents ? "parents of " : ""}${sectionLabel(c.sections[0])}. Edit it if needed, then confirm to send.`,
+      text: `I drafted a notice for the students of ${sectionLabel(c.sections[0])}. Edit it if needed, then confirm to send.`,
       tools: ["class roster", "draft writer"],
       action: {
         type: "class-notice",
         section: c.sections[0],
         title: title(about).slice(0, 80),
-        body: `Dear ${parents ? "parents and guardians" : "students"}, please note: ${about}. Kindly reach out to me through the school portal if you have any questions. Regards, ${teacher.name}, Class Teacher.`,
-        audience: parents ? "parents" : "students",
+        body: `Dear students, please note: ${about}. Kindly reach out to me through the school portal if you have any questions. Regards, ${teacher.name}, Class Teacher.`,
         priority: has(q, /(urgent|immediately|important)/) ? "important" : "normal",
       },
     };
@@ -263,7 +262,7 @@ export const teacherSuggestions: { group: string; prompts: string[] }[] = [
   { group: "Query my classes", prompts: ["Give me today's class snapshot", "Who is absent in my classes today?", "Which students are below 75% attendance?", "Who needs extra support in Grade 10-A?"] },
   {
     group: "Take action",
-    prompts: ["Generate a 10 question quiz on Quadratic Equations for Grade 10-A", "Draft a notice to Grade 9-B parents about the science fair", `Write a report remark for ${firstOf(mine[0]).name}`],
+    prompts: ["Generate a 10 question quiz on Quadratic Equations for Grade 10-A", "Draft a notice to Grade 9-B students about the science fair", `Write a report remark for ${firstOf(mine[0]).name}`],
   },
   { group: "Curriculum & policy", prompts: ["What should Grade 9 Maths cover by October?", "Audit a lesson plan against our handbook", "What is the attendance requirement for exams?"] },
 ];
