@@ -1,6 +1,8 @@
 // Teacher portal, Assessments & Tasks Hub: types, mock assessments, submissions and a mock AI question generator.
 // The generator stands in for the real AI service; swap `generateQuestions` for an API call in the backend phase.
 
+import { me } from "./myAttendance";
+import { session } from "./session";
 import { gradeNum, hash, type Student } from "./students";
 
 export type AssessmentStatus = "live" | "scheduled" | "closed" | "draft";
@@ -74,8 +76,12 @@ export type Submission = {
   remarks: string;
 };
 
-export const sectionSubjects = (section: string) =>
-  gradeNum(section) >= 9 ? ["Mathematics", "Physics", "Chemistry", "Biology", "English", "Computer Science"] : ["Mathematics", "General Science", "English", "Computer Science"];
+/** Subjects the signed-in teacher can set work in for a section: their subjects that the grade offers (else the grade's subjects). */
+export const sectionSubjects = (section: string) => {
+  const offered = session.classes.find((c) => c.grade === gradeNum(section))?.subjects ?? [];
+  const mine = offered.filter((s) => me.subjects.includes(s));
+  return mine.length ? mine : offered.length ? offered : me.subjects;
+};
 
 /* ---------------- Mock AI question generator ---------------- */
 

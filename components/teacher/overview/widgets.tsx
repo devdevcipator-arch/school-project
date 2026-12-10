@@ -48,7 +48,7 @@ export function AttendanceWidget({ c }: { c: ClassOverview }) {
             <div className="relative">
               <Donut parts={parts} />
               <span className="absolute inset-0 grid place-content-center text-center">
-                <span className="text-[1.5rem] font-extrabold leading-none">{Math.round((present / total) * 100)}%</span>
+                <span className="text-[1.5rem] font-extrabold leading-none">{total ? Math.round((present / total) * 100) : 0}%</span>
                 <span className="mt-1 text-[.7rem] font-semibold text-ink/50">present</span>
               </span>
             </div>

@@ -1,3 +1,5 @@
+"use client";
+
 import { Kpi, Ring, SplitBar, kpiBig as big, kpiSub as sub } from "@/components/dashboard/kpi";
 import { kpis } from "@/lib/principal";
 

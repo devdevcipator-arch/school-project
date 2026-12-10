@@ -4,7 +4,7 @@ import { useState, type ReactNode } from "react";
 import { Chip, Drawer, Select, ghostBtn } from "@/components/dashboard/controls";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { AS_OF, enrollStudent, sectionLabel, sections, type PendingStudent, type Student } from "@/lib/students";
+import { AS_OF, sectionLabel, sections, type EnrollInput, type PendingStudent, type Student } from "@/lib/students";
 
 type Method = "invite" | "profile";
 type Fields = {
@@ -68,15 +68,13 @@ const aria = (id: string, bad?: string) => ({ id, "aria-invalid": !!bad, "aria-d
  */
 export default function StudentForm({
   pending,
-  roster,
   onClose,
   onEnroll,
   onInvite,
 }: {
   pending: PendingStudent | null;
-  roster: Student[];
   onClose: () => void;
-  onEnroll: (s: Student, from: PendingStudent | null) => void;
+  onEnroll: (s: EnrollInput, from: PendingStudent | null) => void;
   onInvite: (p: PendingStudent) => void;
 }) {
   const [method, setMethod] = useState<Method>("profile");
@@ -124,7 +122,7 @@ export default function StudentForm({
     if (invite) {
       onInvite({ id: `ps-${crypto.randomUUID()}`, name: f.name.trim(), email: f.email.trim().toLowerCase(), joined: AS_OF });
     } else {
-      const student = enrollStudent(
+      onEnroll(
         {
           name: f.name.trim(),
           email: f.email.trim().toLowerCase(),
@@ -136,9 +134,8 @@ export default function StudentForm({
           phone: f.phone.trim(),
           address: f.address.trim() || "Not provided",
         },
-        roster,
+        pending,
       );
-      onEnroll(student, pending);
     }
     close();
   };

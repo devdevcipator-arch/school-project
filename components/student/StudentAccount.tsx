@@ -30,9 +30,13 @@ export default function StudentAccount() {
     }
     setNameError(undefined);
     setNameStatus("saving");
-    // Front-end phase: simulate the request.
-    await new Promise((r) => setTimeout(r, 600));
-    saveStudentName(clean);
+    try {
+      await saveStudentName(clean);
+    } catch {
+      setNameStatus("idle");
+      setNameError("Could not save your name. Please try again.");
+      return;
+    }
     setNameStatus("saved");
   };
 
@@ -70,7 +74,7 @@ export default function StudentAccount() {
               />
             </Field>
             <Field id="acc-email" label="Email" aside={<span className="text-[.75rem] text-ink/45">Used to sign in</span>}>
-              <input id="acc-email" type="email" value={studentEmail} readOnly className={`${fieldClass()} cursor-default bg-ink/[.03] text-ink/70`} />
+              <input id="acc-email" type="email" value={studentEmail()} readOnly className={`${fieldClass()} cursor-default bg-ink/[.03] text-ink/70`} />
             </Field>
           </div>
 

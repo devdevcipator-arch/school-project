@@ -3,7 +3,7 @@
 // phase; the reply shape (text, blocks, sources, draft action) is what the UI renders.
 // Platform rule: no money amounts or currency anywhere, fees are status and behavior only.
 
-import { notices } from "./announcements";
+import { readNotices } from "@/components/announcements/store";
 import { CURRENT_PERIOD, DEFAULTER_MONTHS, accounts, behaviorFor, behaviorOf, periods, recordFor, unpaidMonths } from "./fees";
 import { DEFAULTER_BELOW, classTeacherOf, sectionLabel, sections, students, type Student } from "./students";
 import { categoriesOf, levelOf, levelRank, skillsOf, talents } from "./talents";
@@ -486,6 +486,7 @@ export function vaultReply(q: string, vault: VaultDoc[]): Reply {
 }
 
 function noticeReply(): Reply {
+  const notices = readNotices();
   const pub = notices.filter((n) => n.status === "published");
   const sched = notices.filter((n) => n.status === "scheduled");
   return {

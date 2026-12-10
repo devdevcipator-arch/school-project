@@ -19,6 +19,7 @@ import {
   levels,
   skillsOf,
   tagsOf,
+  saveEndorsement,
   talents as seed,
   type Talent,
 } from "@/lib/talents";
@@ -126,7 +127,7 @@ export default function TalentsBoard({ sections: scope = sections, endorser = { 
     const debate = list.filter((t) => categoriesOf(t).includes(DEBATE));
     return {
       total: list.length,
-      share: Math.round((list.length / pool.length) * 100),
+      share: pool.length ? Math.round((list.length / pool.length) * 100) : 0,
       multi: list.filter((t) => t.extra.length).length,
       sports: sports.length,
       sportsNote: topSkills(sports, SPORTS).map(([k, n]) => `${k} ${n}`).join(" · "),
@@ -201,7 +202,16 @@ export default function TalentsBoard({ sections: scope = sections, endorser = { 
     if (!printCertificate(t)) setToast({ text: "Allow pop-ups for this site to print the certificate." });
   };
 
-  const endorse = (e: Endorsement) => {
+  const store = async (t: Talent, isNew: boolean, events: Talent["history"], remark: Talent["remarks"]) => {
+    try {
+      return await saveEndorsement(t, isNew, events, remark[0] ?? null);
+    } catch {
+      setToast({ text: "Could not save the endorsement. Please try again." });
+      return null;
+    }
+  };
+
+  const endorse = async (e: Endorsement) => {
     const existing = list.find((t) => t.student.id === e.student.id);
     const tags = e.skills.map((skill) => ({ skill, category: e.category }));
     const [tag] = tags;
@@ -224,12 +234,13 @@ export default function TalentsBoard({ sections: scope = sections, endorser = { 
         history: [...events, ...existing.history],
         remarks: [...remark, ...existing.remarks],
       };
-      setList((l) => l.map((t) => (t.id === existing.id ? updated : t)));
+      const saved = await store(updated, false, events, remark);
+      if (!saved) return;
+      setList((l) => l.map((t) => (t.id === existing.id ? saved : t)));
       setToast({ text: `${names} endorsement added to ${e.student.name}'s talent record.`, action: { label: "View", run: () => (setProfileId(existing.id), setToast(null)) } });
     } else {
-      const id = `t${e.student.seed}`;
-      const fresh: Talent = {
-        id,
+      const draft: Talent = {
+        id: "",
         student: e.student,
         primary: { ...tag, role: e.role },
         extra: tags.slice(1),
@@ -238,6 +249,9 @@ export default function TalentsBoard({ sections: scope = sections, endorser = { 
         history: events,
         remarks: remark,
       };
+      const fresh = await store(draft, true, events, remark);
+      if (!fresh) return;
+      const id = fresh.id;
       setList((l) => [fresh, ...l]);
       setToast({ text: `${e.student.name} added to the talent directory for ${names}.`, action: { label: "View", run: () => (setProfileId(id), setToast(null)) } });
     }

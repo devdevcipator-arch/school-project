@@ -8,22 +8,37 @@ import { Icon } from "@/components/ui/Icon";
 import { sectionSubjects } from "@/lib/assessments";
 import { mySections } from "@/lib/classAttendance";
 import { schoolToday, type AssessmentKind } from "@/lib/student";
-import { teacherAssessments, teacherName, type ClassAssessment } from "@/lib/teacherAssessments";
+import { NoClasses } from "@/components/teacher/NoClasses";
+import { saveAssessment, teacherAssessments, teacherName, type ClassAssessment } from "@/lib/teacherAssessments";
 
 const classColumn = { label: "Class", of: (a: ClassAssessment) => a.section };
-const nextId = (list: ClassAssessment[]) => `AS-${Math.max(0, ...list.map((a) => Number(a.id.slice(3)) || 0)) + 1}`;
+const nextId = () => "new";
 
 /** Teacher view of the student Assessments board: same list and columns, plus create and edit. */
 export default function AssessmentsHub() {
+  if (!mySections.length) return <NoClasses />;
+  return <Hub />;
+}
+
+function Hub() {
   const [list, setList] = useState<ClassAssessment[]>(teacherAssessments);
   // null: closed, "new": creating, otherwise the assessment being edited.
   const [form, setForm] = useState<null | "new" | ClassAssessment>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
 
-  const save = (a: ClassAssessment) => {
-    const isNew = !list.some((x) => x.id === a.id);
-    setList((l) => (isNew ? [a, ...l] : l.map((x) => (x.id === a.id ? a : x))));
+  const save = async (draft: ClassAssessment) => {
+    const isNew = !list.some((x) => x.id === draft.id);
+    let a: ClassAssessment;
+    try {
+      a = await saveAssessment(draft, isNew);
+    } catch {
+      setToast({ text: "Could not save the assessment. Please try again." });
+      return;
+    }
+    const next = isNew ? [a, ...list] : list.map((x) => (x.id === a.id ? a : x));
+    teacherAssessments.splice(0, teacherAssessments.length, ...next);
+    setList(next);
     setForm(null);
     setToast({ text: isNew ? `"${a.title}" set for Class ${a.section}. Students can see it in their portal.` : `"${a.title}" updated.` });
   };
@@ -42,7 +57,7 @@ export default function AssessmentsHub() {
           </button>
         }
       />
-      {form && <AssessmentForm key={form === "new" ? "new" : form.id} a={form === "new" ? undefined : form} id={nextId(list)} onSave={save} onClose={() => setForm(null)} />}
+      {form && <AssessmentForm key={form === "new" ? "new" : form.id} a={form === "new" ? undefined : form} id={nextId()} onSave={save} onClose={() => setForm(null)} />}
       {toast && <Toast {...toast} onDone={clearToast} />}
     </>
   );

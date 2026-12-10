@@ -7,7 +7,10 @@ import { Avatar } from "@/components/teachers/parts";
 import { pillClass, useSlidingPill } from "@/components/motion/useSlidingPill";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { DEFAULTER_BELOW, classTeacherOf, pendingStudents, sectionLabel, sections, students as seed, type PendingStudent, type Student } from "@/lib/students";
+import { createPerson, deletePerson } from "@/lib/people";
+import { DEFAULTER_BELOW, STUDENT_COLUMNS, classTeacherOf, pendingStudents, sectionLabel, sections, studentRow, students as seed, toStudent, type EnrollInput, type PendingStudent, type Student, type StudentRow } from "@/lib/students";
+import { supabase } from "@/lib/supabase";
+import { afterUndoWindow } from "@/lib/undo";
 import { longDate } from "@/lib/teachers";
 import { AttendanceMeter, StatusBadge } from "./parts";
 import StudentForm from "./StudentForm";
@@ -304,22 +307,60 @@ export default function StudentsBoard() {
     onLogs: (s) => setProfile({ s, tab: "attendance" }),
   };
 
-  const enroll = (s: Student, from: PendingStudent | null) => {
-    setList((l) => [...l, s]);
-    if (from) setPending((l) => l.filter((p) => p.id !== from.id));
+  const failed = (e: unknown) => setToast({ text: e instanceof Error ? e.message : "Something went wrong. Please try again." });
+  // Keeps the shared rosters (other pages read them) in step with this board.
+  const commit = (next: Student[]) => {
+    seed.splice(0, seed.length, ...next);
+    setList(next);
+  };
+  const commitPending = (next: PendingStudent[]) => {
+    pendingStudents.splice(0, pendingStudents.length, ...next);
+    setPending(next);
+  };
+
+  const enroll = async (input: EnrollInput, from: PendingStudent | null) => {
+    let s: Student;
+    try {
+      const q = from
+        ? supabase.from("students").update({ ...studentRow(input), pending: false }).eq("id", from.id)
+        : supabase.from("students").insert(studentRow(input));
+      const { data, error } = await q.select(STUDENT_COLUMNS).single();
+      if (error) throw new Error(error.code === "23505" ? "A student with this email or roll number already exists." : error.message);
+      s = toStudent(data as StudentRow);
+      // Bills the new student from this month.
+      await supabase.rpc("ensure_fee_year");
+    } catch (e) {
+      failed(e);
+      return;
+    }
+    commit([...list, s]);
+    if (from) commitPending(pending.filter((p) => p.id !== from.id));
     switchTab("profiles");
     setToast({ text: `${s.name} enrolled in ${sectionLabel(s.section)} as Roll No. ${s.rollNo}.` });
   };
-  const invite = (p: PendingStudent) => {
-    setPending((l) => [p, ...l]);
+  const invite = async (draft: PendingStudent) => {
+    let p: PendingStudent;
+    try {
+      const row = await createPerson<StudentRow>("student", "invite", { name: draft.name, email: draft.email, pending: true });
+      p = { id: row.id, name: row.name, email: row.email, joined: row.enrolled };
+    } catch (e) {
+      failed(e);
+      return;
+    }
+    commitPending([p, ...pending]);
     switchTab("pending");
     setToast({ text: `Invite link sent to ${p.email}.` });
   };
   const removePending = (p: PendingStudent) => {
     const before = pending;
-    setPending((l) => l.filter((x) => x.id !== p.id));
-    setToast({ text: `${p.name} removed.`, action: { label: "Undo", run: () => (setPending(before), setToast(null)) } });
+    commitPending(pending.filter((x) => x.id !== p.id));
+    const cancel = afterUndoWindow(
+      () => deletePerson("student", p.id),
+      (e) => (commitPending(before), failed(e)),
+    );
+    setToast({ text: `${p.name} removed.`, action: { label: "Undo", run: () => (cancel(), commitPending(before), setToast(null)) } });
   };
+
 
   return (
     <main className="mx-auto flex max-w-[1500px] flex-col gap-5 px-[clamp(16px,3vw,36px)] py-6 lg:gap-6 lg:py-8">
@@ -480,7 +521,7 @@ export default function StudentsBoard() {
       </section>
 
       {hydrated && form && (
-        <StudentForm key={form.pending?.id ?? "new"} pending={form.pending} roster={list} onClose={() => setForm(null)} onEnroll={enroll} onInvite={invite} />
+        <StudentForm key={form.pending?.id ?? "new"} pending={form.pending} onClose={() => setForm(null)} onEnroll={enroll} onInvite={invite} />
       )}
       {hydrated && profile && <StudentProfile key={`${profile.s.id}-${profile.tab}`} s={profile.s} tab={profile.tab} onClose={() => setProfile(null)} />}
       {toast && <Toast key={toast.text} text={toast.text} action={toast.action} onDone={closeToast} />}

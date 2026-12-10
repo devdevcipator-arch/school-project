@@ -4,46 +4,37 @@ import { useEffect, useState } from "react";
 import { Dialog, Drawer, Select, fieldClass, ghostBtn } from "@/components/dashboard/controls";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { MAX_UPLOAD, allowedExt, categoryMeta, extOf, formatSize, placeholderPdf, subjectsForGrade, type Category, type Ext, type Folder, type Resource } from "@/lib/resources";
+import { MAX_UPLOAD, allowedExt, categoryMeta, extOf, fileUrl, formatSize, subjectsForGrade, type Category, type Ext, type Folder, type Resource } from "@/lib/resources";
+import { session } from "@/lib/session";
 import { FileThumb, icons } from "./parts";
 import { folderOptions } from "./UploadDrawer";
 
 const label = "grid gap-1.5 text-[.8rem] font-bold text-ink/70";
-const grades = Array.from({ length: 12 }, (_, i) => i + 1);
+// The school's own grades (set in onboarding).
+const gradeList = () => session.classes.map((c) => c.grade).sort((a, b) => a - b);
 
-/** Text lines for the generated stand-in PDF of a library file. */
-export const pdfLines = (r: Resource) => [
-  `Grade ${r.grade} - ${r.subject}`,
-  categoryMeta[r.category].badge,
-  r.description,
-  `Uploaded by ${r.uploadedBy}`,
-  "",
-  "Preview copy from the school Resource Hub.",
-  "The full document is served once the library backend is connected.",
-];
-
-/** Saves the real uploaded file, or a generated PDF copy for library files. */
-export function downloadResource(r: Resource) {
+/** Downloads the stored file. */
+export async function downloadResource(r: Resource) {
+  const url = await fileUrl(r, true);
+  if (!url) return;
   const a = document.createElement("a");
-  if (r.url) {
-    a.href = r.url;
-    a.download = r.title;
-    a.click();
-    return;
-  }
-  const url = URL.createObjectURL(placeholderPdf(r.title, pdfLines(r)));
   a.href = url;
-  a.download = r.ext === "pdf" ? r.title : `${r.title.replace(/\.\w+$/, "")} (preview).pdf`;
+  a.download = r.title;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** In-app viewer: PDFs render in the browser viewer; slides and documents get a paged mock preview. */
 export function PreviewDrawer({ r, onClose, onDownload }: { r: Resource; onClose: () => void; onDownload: () => void }) {
-  // Library files get a generated PDF; uploads already have an object URL.
-  const [generated] = useState(() => (r.ext === "pdf" && !r.url ? URL.createObjectURL(placeholderPdf(r.title, pdfLines(r))) : null));
-  useEffect(() => () => void (generated && URL.revokeObjectURL(generated)), [generated]);
-  const src = r.url ?? generated;
+  // PDFs open from a short-lived link to the stored file.
+  const [src, setSrc] = useState<string | null>(r.url ?? null);
+  useEffect(() => {
+    if (r.ext !== "pdf" || r.url) return;
+    let live = true;
+    fileUrl(r).then((u) => live && setSrc(u));
+    return () => {
+      live = false;
+    };
+  }, [r]);
 
   return (
     <Drawer
@@ -92,7 +83,7 @@ export function PreviewDrawer({ r, onClose, onDownload }: { r: Resource; onClose
               </div>
             ))}
             <p className="text-center text-[.8rem] text-ink/55">
-              {r.url ? "In-browser preview supports PDF. Download the file to open it in Word or PowerPoint." : "Preview pages. Download for the full document."}
+              In-browser preview supports PDF. Download the file to open it in Word or PowerPoint.
             </p>
           </div>
         )
@@ -123,7 +114,7 @@ export function EditDrawer({ r, folders, onSave, onClose }: { r: Resource; folde
       subject: subject.trim(),
       category,
       folderId: folder,
-      ...(file ? { ext, size: file.size, url: URL.createObjectURL(file) } : {}),
+      ...(file ? { ext, size: file.size, file } : {}),
     });
     return true;
   };
@@ -160,7 +151,7 @@ export function EditDrawer({ r, folders, onSave, onClose }: { r: Resource; folde
             <label className={label}>
               Class / grade
               <Select label="Grade" value={String(grade)} onChange={(v) => setGrade(Number(v))}>
-                {grades.map((g) => (
+                {gradeList().map((g) => (
                   <option key={g} value={g}>
                     Grade {g}
                   </option>
@@ -254,7 +245,7 @@ export function FolderDialog({ title, initial, onSave, onClose }: { title: strin
             Class
             <Select label="Class" value={grade === null ? "" : String(grade)} onChange={(v) => setGrade(v ? Number(v) : null)}>
               <option value="">All classes</option>
-              {grades.map((g) => (
+              {gradeList().map((g) => (
                 <option key={g} value={g}>
                   Grade {g}
                 </option>

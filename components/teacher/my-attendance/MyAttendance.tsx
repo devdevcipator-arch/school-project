@@ -3,7 +3,9 @@
 import { useMemo, useSyncExternalStore } from "react";
 import { Card } from "@/components/dashboard/ui";
 import AttendanceHistory from "@/components/teachers/AttendanceHistory";
+import { useCheckInVersion } from "@/components/teacher/StatusSwitch";
 import { me, myHistory } from "@/lib/myAttendance";
+import { isWorkday } from "@/lib/teachers";
 import TodayBar from "./TodayBar";
 import { isoOf, monthNames, weekdayNames } from "./shared";
 
@@ -25,7 +27,9 @@ export default function MyAttendance() {
 }
 
 function Board({ todayIso }: { todayIso: string }) {
-  const records = useMemo(() => myHistory(new Date(`${todayIso}T12:00:00`)), [todayIso]);
+  const version = useCheckInVersion();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const records = useMemo(() => myHistory(new Date(`${todayIso}T12:00:00`)), [todayIso, version]);
   const today = records[0]?.date === todayIso ? records[0] : undefined;
   const lastDay = today ? records[1] : records[0];
 
@@ -34,7 +38,7 @@ function Board({ todayIso }: { todayIso: string }) {
 
   return (
     <main className="mx-auto flex max-w-[1500px] flex-col gap-5 px-[clamp(16px,3vw,36px)] py-6 lg:gap-6 lg:py-8">
-      <TodayBar dateLabel={dateLabel} today={today} lastDay={lastDay} />
+      <TodayBar dateLabel={dateLabel} today={today} lastDay={lastDay} workday={isWorkday(todayIso)} />
 
       <Card>
         <AttendanceHistory t={me} />

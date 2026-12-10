@@ -1,7 +1,9 @@
-// Teacher attendance history: deterministic mock records from the joining date to today.
-// Replace with the real check-in/check-out log in the backend phase.
+// Teacher attendance history: built from the check-in/check-out log in Supabase.
 
-import type { Teacher } from "./teachers";
+import { session, hhmm, todayIso } from "./session";
+import { fetchAll } from "./students";
+import { supabase } from "./supabase";
+import { isWorkday, type Teacher } from "./teachers";
 
 export type DayState = "present" | "late" | "absent";
 
@@ -17,71 +19,66 @@ export type DayRecord = {
   note?: string;
 };
 
-/** Teachers are marked late after this check-in time. */
+/** Teachers are marked late after the school start time. */
 export const SCHOOL_START = "08:00";
 
+type LogRow = { teacher: string; date: string; check_in: string | null; check_out: string | null; note: string | null };
+const logs = new Map<string, Map<string, LogRow>>();
+/** Approved leave periods by teacher id. */
+const leaves = new Map<string, { from: string; to: string }[]>();
 
 const pad = (n: number) => String(n).padStart(2, "0");
-const iso = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
-const hm = (mins: number) => `${pad(Math.floor(mins / 60))}:${pad(mins % 60)}`;
+const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const shift = (iso: string, d: number) => {
+  const x = new Date(`${iso}T00:00:00Z`);
+  x.setUTCDate(x.getUTCDate() + d);
+  return `${x.getUTCFullYear()}-${pad(x.getUTCMonth() + 1)}-${pad(x.getUTCDate())}`;
+};
 
-/** Small seeded PRNG so every teacher always gets the same history. */
-function rng(seed: number) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+/** Loads every check-in row this user may see (principal: all teachers; teacher: their own) and approved leave. */
+export async function loadTeacherAttendance() {
+  const [rows, lv] = await Promise.all([
+    fetchAll<LogRow>((f, t) => supabase.from("teacher_attendance").select("teacher, date, check_in, check_out, note").order("date").range(f, t)),
+    fetchAll<{ teacher: string; from_at: string; to_at: string }>((f, t) =>
+      supabase.from("leave_requests").select("teacher, from_at, to_at").eq("status", "Approved").range(f, t),
+    ),
+  ]);
+  logs.clear();
+  for (const r of rows) {
+    if (!logs.has(r.teacher)) logs.set(r.teacher, new Map());
+    logs.get(r.teacher)!.set(r.date, r);
+  }
+  leaves.clear();
+  for (const l of lv) leaves.set(l.teacher, [...(leaves.get(l.teacher) ?? []), { from: l.from_at.slice(0, 10), to: l.to_at.slice(0, 10) }]);
 }
 
-/** Summer (Jun-Jul) and winter (22-31 Dec) breaks are not working days. */
-function isVacation(d: Date) {
-  const m = d.getUTCMonth();
-  return m === 5 || m === 6 || (m === 11 && d.getUTCDate() >= 22);
+/** Stores a check-in/out change made in this session. */
+export function putCheckIn(teacherId: string, date: string, row: Partial<LogRow>) {
+  if (!logs.has(teacherId)) logs.set(teacherId, new Map());
+  const m = logs.get(teacherId)!;
+  m.set(date, { teacher: teacherId, date, check_in: null, check_out: null, note: null, ...m.get(date), ...row });
 }
 
-/** Every working day since the teacher joined, newest first. Today's row mirrors the live check-in. */
+export const checkInRow = (teacherId: string, date: string) => logs.get(teacherId)?.get(date);
+
+/** Every working day since the teacher joined, newest first. Today shows only once they checked in. */
 export function attendanceHistory(t: Teacher, today = new Date()): DayRecord[] {
-  const seed = Number(t.id.replace(/\D/g, "")) || t.name.length;
-  const rand = rng(seed * 7919);
-  // Some teachers are habitually later than others.
-  const lateRate = 0.03 + (seed % 5) * 0.012;
-  const absentRate = 0.012 + (seed % 3) * 0.006;
-
-  const end = new Date(Date.UTC(today.getFullYear(), today.getMonth(), today.getDate()));
-  const todayIso = iso(end);
-  // Inactive teachers stopped checking in about a month ago.
-  if (t.status === "inactive") end.setUTCDate(end.getUTCDate() - 30);
-
+  void today;
+  const start = hhmm(session.school?.start_time) || SCHOOL_START;
+  const mine = logs.get(t.id) ?? new Map<string, LogRow>();
+  const onLeave = (d: string) => (leaves.get(t.id) ?? []).some((l) => l.from <= d && d <= l.to);
+  const todayStr = todayIso();
   const out: DayRecord[] = [];
-  for (const d = new Date(`${t.joined}T00:00:00Z`); d <= end; d.setUTCDate(d.getUTCDate() + 1)) {
-    const wd = d.getUTCDay();
-    if (wd === 0 || wd === 6 || isVacation(d)) continue;
-    const date = iso(d);
-    const r = rand();
-
-    if (date === todayIso) {
-      const c = t.checkIn;
-      if (c.state === "none") continue;
-      if (c.state === "absent") out.push({ date, state: "absent", note: "No check-in" });
-      else {
-        const [h, m] = (c.time ?? "07:45").split(":").map(Number);
-        out.push({ date, state: c.state, checkIn: c.time, minutesLate: c.state === "late" ? h * 60 + m - 8 * 60 : undefined });
-      }
-      continue;
-    }
-
-    if (r < absentRate) {
-      out.push({ date, state: "absent", note: "No check-in" });
-    } else {
-      const late = r < absentRate + lateRate;
-      const minutesLate = late ? 3 + Math.floor(rand() * 40) : 0;
-      const inMins = late ? 8 * 60 + minutesLate : 7 * 60 + 28 + Math.floor(rand() * 31);
-      const outMins = 14 * 60 + Math.floor(rand() * 35);
-      out.push({ date, state: late ? "late" : "present", checkIn: hm(inMins), checkOut: hm(outMins), minutesLate: late ? minutesLate : undefined });
+  for (let d = t.joined; d <= todayStr; d = shift(d, 1)) {
+    const r = mine.get(d);
+    if (!r && !isWorkday(d)) continue;
+    if (r?.check_in) {
+      const inT = hhmm(r.check_in);
+      const late = minutes(inT) - minutes(start);
+      out.push({ date: d, state: late > 0 ? "late" : "present", checkIn: inT, checkOut: hhmm(r.check_out) || undefined, minutesLate: late > 0 ? late : undefined, ...(r.note && { note: r.note }) });
+    } else if (d < todayStr) {
+      if (t.status === "inactive" || t.pending) continue;
+      out.push({ date: d, state: "absent", note: r?.note ?? (onLeave(d) ? "Approved leave" : "No check-in") });
     }
   }
   return out.reverse();

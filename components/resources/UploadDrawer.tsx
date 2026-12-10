@@ -6,12 +6,14 @@ import { Bar } from "@/components/dashboard/ui";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { MAX_UPLOAD, allowedExt, categoryMeta, extOf, formatSize, pathOf, subjectsForGrade, type Category, type Ext, type Folder, type Resource } from "@/lib/resources";
+import { session } from "@/lib/session";
 import { FileThumb, icons } from "./parts";
 
 type Item = { key: string; file: File; error: string; progress: number };
 
 const label = "grid gap-1.5 text-[.8rem] font-bold text-ink/70";
-const grades = Array.from({ length: 12 }, (_, i) => i + 1);
+// The school's own grades (set in onboarding).
+const gradeList = () => session.classes.map((c) => c.grade).sort((a, b) => a - b);
 const uploadCategories: Category[] = ["textbook", "helping", "past-paper", "presentation", "worksheet"];
 
 function validate(f: File) {
@@ -93,7 +95,7 @@ export default function UploadDrawer({
           folderId: folder,
           uploadedBy: uploader,
           uploadedAt: iso,
-          url: URL.createObjectURL(i.file),
+          file: i.file,
         })),
       );
       closeRef.current();
@@ -201,7 +203,7 @@ export default function UploadDrawer({
               <label className={label}>
                 Target class / grade
                 <Select label="Grade" value={String(grade)} onChange={(v) => setGrade(Number(v))}>
-                  {grades.map((g) => (
+                  {gradeList().map((g) => (
                     <option key={g} value={g}>
                       Grade {g}
                     </option>

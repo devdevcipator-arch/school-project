@@ -4,7 +4,8 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Toast, type ToastData } from "@/components/dashboard/controls";
 import { Icon } from "@/components/ui/Icon";
 import { mySections, rosterOf } from "@/lib/classAttendance";
-import { allMarked, feeMonthsUpTo, ledgerRegister, pastSubmitDate, type FeeMarks, type FeeMarkStatus } from "@/lib/classFees";
+import { NoClasses } from "@/components/teacher/NoClasses";
+import { allMarked, feeMonthsUpTo, ledgerRegister, pastSubmitDate, submitFeeRegister, type FeeMarks, type FeeMarkStatus } from "@/lib/classFees";
 import { monthLabel, shortDate } from "@/lib/fees";
 import { clock } from "@/lib/teachers";
 import ContextBar from "./ContextBar";
@@ -34,6 +35,7 @@ export default function ClassFees() {
       </main>
     );
   }
+  if (!mySections.length) return <NoClasses />;
   return <Board todayIso={todayIso} />;
 }
 
@@ -57,7 +59,7 @@ function Board({ todayIso }: { todayIso: string }) {
   const key = `${section}|${month}`;
   // Past months were submitted already; the current month starts open with the ledger's payments.
   const reg: Register =
-    registers[key] ?? (month < currentMonth ? { marks: ledgerRegister(roster, month), state: "submitted", savedAt: pastSubmitDate(month) } : { marks: ledgerRegister(roster, month), state: "open" });
+    registers[key] ?? (month < currentMonth ? { marks: ledgerRegister(roster, month), state: "submitted", savedAt: pastSubmitDate(roster, month) } : { marks: ledgerRegister(roster, month), state: "open" });
   const locked = reg.state === "submitted";
 
   const tally = { total: roster.length, paid: 0, unpaid: 0 };
@@ -197,7 +199,14 @@ function Board({ todayIso }: { todayIso: string }) {
           monthName={monthLabel(month)}
           unpaid={unpaid}
           onClose={() => setConfirming(false)}
-          onConfirm={() => {
+          onConfirm={async () => {
+            try {
+              await submitFeeRegister(roster, month, reg.marks);
+            } catch {
+              setConfirming(false);
+              setToast({ text: "Could not submit the fee register. Please try again." });
+              return;
+            }
             save({ state: "submitted", savedAt: stamp() });
             setConfirming(false);
             setToast({ text: `Class ${section} fee register for ${monthLabel(month)} submitted. Principal dashboard updated and parents of unpaid students reminded.` });

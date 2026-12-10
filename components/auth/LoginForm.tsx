@@ -6,6 +6,7 @@ import { buttonClass } from "@/components/ui/Button";
 import { Icon, iconPaths } from "@/components/ui/Icon";
 import { useRouter } from "next/navigation";
 import { Field, PasswordInput, Spinner, emailPattern, fieldAria, fieldClass } from "@/components/auth/fields";
+import { homeOf, roleOf } from "@/lib/session";
 import { setRememberMe, supabase } from "@/lib/supabase";
 
 type Errors = { email?: string; password?: string };
@@ -18,12 +19,13 @@ function validate(email: string, password: string): Errors {
 }
 
 // Where to go after sign in: the page the guard sent them from (?next=), otherwise
-// onboarding for a principal whose school has no name yet, otherwise the principal dashboard.
+// onboarding for a principal whose school has no name yet, otherwise their own portal.
 async function destination(userId: string) {
   const next = new URLSearchParams(window.location.search).get("next");
   if (next && next.startsWith("/") && !next.startsWith("//")) return next;
-  const { data: profile } = await supabase.from("users").select("name").eq("id", userId).maybeSingle();
-  return profile && !profile.name ? "/onboarding" : "/principal";
+  const who = await roleOf(userId);
+  if (!who) return "/principal";
+  return who.role === "principal" && !who.onboarded ? "/onboarding" : homeOf(who.role);
 }
 
 export default function LoginForm() {

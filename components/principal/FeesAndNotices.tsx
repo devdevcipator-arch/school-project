@@ -1,10 +1,12 @@
+"use client";
+
 import Link from "next/link";
 import { Bar, Card, CardLink, toneFill, toneText } from "@/components/dashboard/ui";
 import { announcements, feeOverview, type Audience } from "@/lib/principal";
 
 function FeeOverview() {
   const f = feeOverview;
-  const pct = Math.round((f.monthPaid / f.monthTotal) * 100);
+  const pct = f.monthTotal ? Math.round((f.monthPaid / f.monthTotal) * 100) : 0;
   const maxUnpaid = Math.max(...f.topPending.map((p) => p.unpaid));
   return (
     <Card title="Student Fee Overview" subtitle="Who has paid this month and who has not">

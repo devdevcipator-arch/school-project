@@ -6,7 +6,10 @@ import { StatCard } from "@/components/dashboard/ui";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { pillClass, useSlidingPill } from "@/components/motion/useSlidingPill";
-import { grades, longDate, teachers as seed, teachesGrade, type Teacher } from "@/lib/teachers";
+import { createPerson, deletePerson, setLoginActive, updateLoginEmail } from "@/lib/people";
+import { supabase } from "@/lib/supabase";
+import { TEACHER_COLUMNS, grades, longDate, teacherRow, teachers as seed, teachesGrade, toTeacher, type Teacher, type TeacherRow } from "@/lib/teachers";
+import { afterUndoWindow } from "@/lib/undo";
 import { Avatar, CheckInChip, ScopeBadges, StatusBadge, SubjectPills } from "./parts";
 import TeacherForm from "./TeacherForm";
 import TeacherProfile, { type ProfileTab } from "./TeacherProfile";
@@ -288,10 +291,33 @@ export default function TeachersBoard({ startAdding = false }: { startAdding?: b
     onRemove: setRemoving,
   };
 
-  const save = (t: Teacher, credential?: { type: "password" | "invite"; value: string }) => {
-    const before = list.find((x) => x.id === t.id);
+  // Keeps the shared roster (other pages read it) in step with this board.
+  const commit = (next: Teacher[]) => {
+    seed.splice(0, seed.length, ...next);
+    setList(next);
+  };
+  const failed = (e: unknown) => setToast({ text: e instanceof Error ? e.message : "Something went wrong. Please try again." });
+
+  const save = async (draft: Teacher, credential?: { type: "password" | "invite"; value: string }) => {
+    const before = list.find((x) => x.id === draft.id);
     const exists = !!before;
-    setList((l) => (exists ? l.map((x) => (x.id === t.id ? t : x)) : [t, ...l]));
+    let t: Teacher;
+    try {
+      if (exists) {
+        const { data, error } = await supabase.from("teachers").update(teacherRow(draft)).eq("id", draft.id).select(TEACHER_COLUMNS).single();
+        if (error) throw new Error(error.code === "23505" ? "That email or employee ID is already used at your school." : error.message);
+        if (before.email !== draft.email) await updateLoginEmail("teacher", draft.id, draft.email);
+        if (before.status !== draft.status) await setLoginActive("teacher", draft.id, draft.status === "active");
+        t = toTeacher(data as TeacherRow);
+      } else {
+        const row = await createPerson<TeacherRow>("teacher", credential?.type ?? "password", { ...teacherRow(draft), joined: draft.joined }, credential?.type === "password" ? credential.value : undefined);
+        t = toTeacher(row);
+      }
+    } catch (e) {
+      failed(e);
+      return;
+    }
+    commit(exists ? list.map((x) => (x.id === t.id ? t : x)) : [t, ...list]);
     // Show the teacher where they now live: new invites in the pending tab, finished profiles in Teacher Profiles.
     if (!exists && t.pending) switchTab("pending");
     if (before?.pending && !t.pending) switchTab("profiles");
@@ -306,17 +332,31 @@ export default function TeachersBoard({ startAdding = false }: { startAdding?: b
     });
   };
 
-  const setActive = (t: Teacher, active: boolean) => {
-    setList((l) => l.map((x) => (x.id === t.id ? { ...x, status: active ? "active" : "inactive", checkIn: active ? { state: "absent" } : { state: "none" } } : x)));
+  const setActive = async (t: Teacher, active: boolean) => {
+    try {
+      const { error } = await supabase.from("teachers").update({ status: active ? "active" : "inactive" }).eq("id", t.id);
+      if (error) throw new Error(error.message);
+      await setLoginActive("teacher", t.id, active);
+    } catch (e) {
+      setRemoving(null);
+      failed(e);
+      return;
+    }
+    commit(list.map((x) => (x.id === t.id ? { ...x, status: active ? "active" : "inactive", checkIn: active ? { state: "absent" } : { state: "none" } } : x)));
     setRemoving(null);
     setToast({ text: active ? `${t.name} reactivated.` : `${t.name} deactivated. Their login is suspended.` });
   };
 
   const remove = (t: Teacher) => {
     const before = list;
-    setList((l) => l.filter((x) => x.id !== t.id));
+    commit(list.filter((x) => x.id !== t.id));
     setRemoving(null);
-    setToast({ text: `${t.name} deleted.`, action: { label: "Undo", run: () => (setList(before), setToast(null)) } });
+    // The record and login are deleted once the Undo window has passed.
+    const cancel = afterUndoWindow(
+      () => deletePerson("teacher", t.id),
+      (e) => (commit(before), failed(e)),
+    );
+    setToast({ text: `${t.name} deleted.`, action: { label: "Undo", run: () => (cancel(), commit(before), setToast(null)) } });
   };
 
   return (

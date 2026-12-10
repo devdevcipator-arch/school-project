@@ -1,3 +1,5 @@
+"use client";
+
 import { Badge, Card, toneText, type Tone } from "@/components/dashboard/ui";
 import { LOW_ATTENDANCE, classAttendance, teacherCheckins } from "@/lib/principal";
 

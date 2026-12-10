@@ -1,65 +1,47 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
+import { session } from "@/lib/session";
+import { supabase } from "@/lib/supabase";
 
-// Front-end phase: the emergency banner lives in localStorage so every portal page
-// (and other open tabs) picks it up. Backend phase: push it to all active sessions.
-const KEY = "ss-emergency-banner";
-const EVENT = "ss-emergency-change";
-
+// The emergency banner and its quick-select presets live on the school row (users.emergency_message,
+// users.emergency_presets). Every portal reads them when it loads; the principal sets them.
+const listeners = new Set<() => void>();
+const emit = () => listeners.forEach((l) => l());
 function subscribe(cb: () => void) {
-  window.addEventListener(EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
+  listeners.add(cb);
+  return () => listeners.delete(cb);
 }
 
 export function useEmergency() {
-  return useSyncExternalStore(subscribe, () => localStorage.getItem(KEY), () => null);
+  return useSyncExternalStore(subscribe, () => session.school?.emergency_message ?? null, () => null);
+}
+
+async function saveSchool(patch: { emergency_message?: string | null; emergency_presets?: string[] }) {
+  if (!session.school) return;
+  const before = { emergency_message: session.school.emergency_message, emergency_presets: session.school.emergency_presets };
+  Object.assign(session.school, patch);
+  emit();
+  const { error } = await supabase.from("users").update(patch).eq("id", session.school.id);
+  if (error) {
+    console.error(error);
+    Object.assign(session.school, before);
+    emit();
+  }
 }
 
 export function setEmergency(message: string | null) {
-  if (message) localStorage.setItem(KEY, message);
-  else localStorage.removeItem(KEY);
-  window.dispatchEvent(new Event(EVENT));
+  void saveSchool({ emergency_message: message || null });
 }
 
-// Quick-select messages for the broadcast form. Starts as `defaults` until the principal
-// adds or removes one; after that the saved list is used as-is.
-const PRESETS_KEY = "ss-emergency-presets-v2";
-
-function readPresets(raw: string | null, defaults: string[]): string[] {
-  if (raw === null) return defaults;
-  try {
-    const list: unknown = JSON.parse(raw);
-    return Array.isArray(list) ? list.filter((p): p is string => typeof p === "string") : defaults;
-  } catch {
-    return defaults;
-  }
-}
-
-function presetsSnapshot() {
-  try {
-    return localStorage.getItem(PRESETS_KEY);
-  } catch {
-    return null;
-  }
-}
-
+// Quick-select messages for the broadcast form: `defaults` until the principal saves their own list.
 export function usePresets(defaults: string[]) {
-  const raw = useSyncExternalStore(subscribe, presetsSnapshot, () => null);
-  return useMemo(() => readPresets(raw, defaults), [raw, defaults]);
+  const saved = useSyncExternalStore(subscribe, () => session.school?.emergency_presets ?? null, () => null);
+  return useMemo(() => (saved && saved.length ? saved : defaults), [saved, defaults]);
 }
 
 export function savePresets(list: string[]) {
-  try {
-    localStorage.setItem(PRESETS_KEY, JSON.stringify(list));
-  } catch {
-    // Storage blocked (private mode): the preset just won't persist.
-  }
-  window.dispatchEvent(new Event(EVENT));
+  void saveSchool({ emergency_presets: list });
 }
 
 /** Persistent red banner at the top of every portal page while an emergency is live. */

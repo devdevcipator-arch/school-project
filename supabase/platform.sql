@@ -682,3 +682,13 @@ create policy resources_teacher on storage.objects for all to authenticated
          and (select public.my_teacher_id()) is not null);
 
 commit;
+
+-- Student > My Profile: a student may change only the name on their own record.
+create or replace function public.set_my_student_name(p_name text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if length(trim(p_name)) < 3 then raise exception 'Enter your full name.'; end if;
+  update public.students set name = regexp_replace(trim(p_name), '\s+', ' ', 'g') where auth_user = auth.uid();
+end $$;
+revoke all on function public.set_my_student_name(text) from public, anon;
+grant execute on function public.set_my_student_name(text) to authenticated;

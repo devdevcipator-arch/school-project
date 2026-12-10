@@ -5,8 +5,9 @@ import { Spinner } from "@/components/auth/fields";
 import { pillClass, useSlidingPill } from "@/components/motion/useSlidingPill";
 import { CalendarStep, ClassesStep, PoliciesStep, SchoolStep, SubjectsStep, TimingsStep, type StepProps } from "@/components/onboarding/steps";
 import { buttonClass } from "@/components/ui/Button";
-import { defaults, formSteps, loadSettings, saveSettings, validateStep, type Errors, type Onboarding, type StepKey } from "@/lib/onboarding";
-import { principal } from "@/lib/principal";
+import { loadPortal } from "@/lib/loaders";
+import { defaults, formSteps, loadAllSteps, saveAllSteps, validateStep, type Errors, type Onboarding, type StepKey } from "@/lib/onboarding";
+import { loadSession } from "@/lib/session";
 
 // Principal > School Profile: every detail captured during onboarding, editable with the same forms.
 
@@ -28,22 +29,26 @@ const intro: Partial<Record<StepKey, string>> = {
   policies: "When a student counts as late or a fee defaulter, and the attendance thresholds that flag students and classes.",
 };
 
-// Before onboarding has been finished on this device, start from the onboarding defaults with the signed-in school.
-const fallback: Onboarding = { ...defaults, school: { name: principal.school, principal: principal.name } };
 
 export default function SchoolProfile() {
-  const [saved, setSaved] = useState<Onboarding>(fallback);
-  const [draft, setDraft] = useState<Onboarding>(fallback);
+  const [saved, setSaved] = useState<Onboarding>(defaults);
+  const [draft, setDraft] = useState<Onboarding>(defaults);
+  const [saveError, setSaveError] = useState("");
   const [tab, setTab] = useState(0);
   const [errors, setErrors] = useState<Errors>({});
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const { listRef, target, setHover } = useSlidingPill(tab);
 
   useEffect(() => {
-    const s = loadSettings(fallback);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- one-time restore of browser-only state
-    setSaved(s);
-    setDraft(s);
+    let live = true;
+    loadAllSteps(defaults).then((s) => {
+      if (!live) return;
+      setSaved(s);
+      setDraft(s);
+    });
+    return () => {
+      live = false;
+    };
   }, []);
 
   const dirty = JSON.stringify(saved) !== JSON.stringify(draft);
@@ -83,9 +88,16 @@ export default function SchoolProfile() {
       }
     }
     setStatus("saving");
-    // Front-end phase: simulate saving the school settings.
-    await new Promise((r) => setTimeout(r, 700));
-    saveSettings(draft);
+    setSaveError("");
+    const err = await saveAllSteps(draft);
+    if (err) {
+      setSaveError(err);
+      setStatus("idle");
+      return;
+    }
+    // Every portal page reads the school settings, so load them again.
+    await loadSession();
+    await loadPortal("principal").catch(() => {});
     setSaved(draft);
     setStatus("saved");
   };
@@ -136,8 +148,8 @@ export default function SchoolProfile() {
         className={`fixed inset-x-0 bottom-0 z-20 transition-[translate,opacity] duration-500 ease-nav lg:left-[268px] ${dirty || status === "saved" ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-full opacity-0"}`}
       >
         <div className="mx-auto flex max-w-[1500px] flex-wrap items-center justify-between gap-3 border-t border-ink/10 bg-white/95 px-[clamp(16px,3vw,36px)] py-3 backdrop-blur">
-          <p role="status" className="text-[.9rem] font-semibold text-ink/70">
-            {dirty ? "You have unsaved changes." : "School profile saved."}
+          <p role="status" className={`text-[.9rem] font-semibold ${saveError ? "text-danger" : "text-ink/70"}`}>
+            {saveError || (dirty ? "You have unsaved changes." : "School profile saved.")}
           </p>
           {dirty && (
             <div className="flex gap-2 max-sm:w-full">

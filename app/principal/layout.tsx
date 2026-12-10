@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import AuthGuard from "@/components/auth/AuthGuard";
+import DataGate from "@/components/auth/DataGate";
 import LogoutButton from "@/components/auth/LogoutButton";
 import DashboardShell from "@/components/dashboard/DashboardShell";
 import { EmergencyBanner } from "@/components/announcements/emergency";
@@ -16,6 +17,7 @@ export const metadata: Metadata = {
 export default function PrincipalLayout({ children }: LayoutProps<"/principal">) {
   return (
     <AuthGuard>
+      <DataGate role="principal">
       <DashboardShell
         nav={principalNav}
         banner={<EmergencyBanner />}
@@ -30,6 +32,7 @@ export default function PrincipalLayout({ children }: LayoutProps<"/principal">)
       >
         {children}
       </DashboardShell>
+      </DataGate>
     </AuthGuard>
   );
 }

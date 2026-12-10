@@ -2,6 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { notifications as principalNotifications } from "@/lib/principal";
+import { studentNotifications } from "@/lib/student";
+import { teacherNotifications } from "@/lib/teacher";
+
+// Each portal's list is filled when the portal loads (components/auth/DataGate), so it is read on the client.
+const lists = { principal: principalNotifications, teacher: teacherNotifications, student: studentNotifications };
 
 type Notice = { text: string; tone: "danger" | "warn"; when: string };
 
@@ -37,7 +42,8 @@ function Popover({ open, onClose, children, className = "" }: { open: boolean; o
 const toneDot = { danger: "bg-danger", warn: "bg-warn" };
 
 /** Notifications bell for the portal top bar, sized to sit beside the profile card. */
-export default function NotificationBell({ notifications = principalNotifications }: { notifications?: Notice[] }) {
+export default function NotificationBell({ portal = "principal" }: { portal?: keyof typeof lists }) {
+  const notifications: Notice[] = lists[portal];
   const [open, setOpen] = useState(false);
   const close = () => setOpen(false);
 

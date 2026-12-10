@@ -1,8 +1,8 @@
 // Resource Hub & Digital Library: folder tree, documents and helpers.
-// Deterministic mock library; uploads live in memory (object URLs) until the backend phase.
+// Stored in Supabase: resource_folders, resources, and the files in the private "resources" bucket.
 
-import { hash } from "./students";
-import { teachers } from "./teachers";
+import { session } from "./session";
+import { supabase } from "./supabase";
 
 export type Role = "teacher" | "student";
 export type Ext = "pdf" | "docx" | "pptx" | "epub";
@@ -23,7 +23,11 @@ export type Resource = {
   folderId: string;
   uploadedBy: string;
   uploadedAt: string;
-  /** Object URL for files uploaded in this session. */
+  /** Where the file is stored (bucket resources). */
+  path?: string;
+  /** A newly picked file, until it is uploaded. */
+  file?: File;
+  /** Object URL for a file picked in this session. */
   url?: string;
 };
 
@@ -66,93 +70,107 @@ export const subjectAccent = (subject: string | null) => {
   return (subject && map[subject]) || "bg-linear-135 from-primary to-accent text-surface";
 };
 
-const topics: Record<string, string[]> = {
-  Mathematics: ["Quadratic Equations", "Trigonometry", "Matrices", "Linear Graphs", "Fractions", "Sets and Functions"],
-  Physics: ["Thermodynamics", "Optics", "Kinematics", "Electricity", "Waves and Sound"],
-  Chemistry: ["Chemical Bonding", "Periodic Table", "Organic Chemistry", "Acids and Bases"],
-  Biology: ["Cell Biology", "Photosynthesis", "Human Digestion", "Genetics"],
-  English: ["Essay Writing", "Grammar and Tenses", "Comprehension", "Poetry Analysis"],
-  Urdu: ["Insha Pardazi", "Nazm Tashreeh", "Qawaid", "Khulasa Navesi"],
-  "General Science": ["Water Cycle", "Plants and Animals", "Matter", "Energy"],
-  "Computer Science": ["Programming Basics", "Networks", "Algorithms", "Databases"],
-};
+type FolderRow = { id: string; parent: string | null; name: string; grade: number | null; subject: string | null; updated_at: string };
+type FileRow = { id: string; folder: string; title: string; description: string; ext: Ext; size: number; grade: number; subject: string; category: Category; path: string; uploaded_by: string | null; uploaded_at: string };
+const FILE_COLUMNS = "id, folder, title, description, ext, size, grade, subject, category, path, uploaded_by, uploaded_at";
 
-const short = (s: string) => (s === "Mathematics" ? "Maths" : s === "Computer Science" ? "CS" : s === "General Science" ? "Science" : s);
-const slug = (s: string) => s.toLowerCase().replace(/[^a-z]+/g, "-");
-const uploaders = teachers.filter((t) => !t.pending).map((t) => t.name);
+const toFolder = (r: FolderRow): Folder => ({ id: r.id, name: r.name, parentId: r.parent, grade: r.grade, subject: r.subject, updated: r.updated_at });
+const uploaderNames = new Map<string, string>();
+const toFile = (r: FileRow): Resource => ({
+  id: r.id,
+  title: r.title,
+  description: r.description,
+  ext: r.ext,
+  size: Number(r.size),
+  grade: r.grade,
+  subject: r.subject,
+  category: r.category,
+  folderId: r.folder,
+  uploadedBy: (r.uploaded_by && uploaderNames.get(r.uploaded_by)) || "",
+  uploadedAt: r.uploaded_at,
+  path: r.path,
+});
 
-function fileRows(g: number, subject: string, cat: Category, n: number): { title: string; ext: Ext; description: string }[] {
-  const t = topics[subject] ?? ["General"];
-  const pick = (i: number) => t[i % t.length];
-  switch (cat) {
-    case "textbook":
-      return [{ title: `PTB ${subject} Grade ${g} Textbook`, ext: "pdf", description: `Punjab Textbook Board ${subject} textbook for Grade ${g}, full syllabus.` }, ...(n > 1 ? [{ title: `${subject} Grade ${g} eBook Edition`, ext: "epub" as Ext, description: "Reflowable eBook version for phones and tablets." }] : [])];
-    case "helping":
-      return Array.from({ length: n }, (_, i) => ({ title: i % 2 ? `${short(subject)} Notes - ${pick(i)}` : `PTB ${short(subject)} Keybook - Chapter ${i + 3}`, ext: (i % 2 ? "docx" : "pdf") as Ext, description: i % 2 ? `Teacher-written notes on ${pick(i)}.` : "Solved exercises and key points for the chapter." }));
-    case "past-paper":
-      return Array.from({ length: n }, (_, i) => ({ title: `BISE Lahore ${short(subject)} Paper ${2025 - i}`, ext: "pdf" as Ext, description: `Annual board examination paper ${2025 - i} with marking scheme.` }));
-    case "presentation":
-      return Array.from({ length: n }, (_, i) => ({ title: `${pick(i + 1)} Lecture Slides`, ext: "pptx" as Ext, description: `Classroom slides for ${pick(i + 1)}.` }));
-    default:
-      return Array.from({ length: n }, (_, i) => ({ title: `${pick(i + 2)} Worksheet`, ext: "docx" as Ext, description: `Practice worksheet on ${pick(i + 2)}.` }));
-  }
+/** The whole school library. */
+export async function loadLibrary(): Promise<{ folders: Folder[]; files: Resource[] }> {
+  const [f, r, t] = await Promise.all([
+    supabase.from("resource_folders").select("id, parent, name, grade, subject, updated_at"),
+    supabase.from("resources").select(FILE_COLUMNS),
+    supabase.from("teachers").select("auth_user, name"),
+  ]);
+  const error = f.error ?? r.error ?? t.error;
+  if (error) throw new Error(error.message);
+  for (const x of t.data as { auth_user: string | null; name: string }[]) if (x.auth_user) uploaderNames.set(x.auth_user, x.name);
+  return { folders: (f.data as FolderRow[]).map(toFolder), files: (r.data as FileRow[]).map(toFile) };
 }
 
-const daysAgo = (now: number, d: number) => new Date(now - d * 86_400_000).toISOString();
+const must = <T,>(res: { data: T | null; error: { message: string } | null }) => {
+  if (res.error) throw new Error(res.error.message);
+  return res.data as T;
+};
 
-/** Grade 1-10 class folders, subject folders inside, and category folders for the senior grades. */
-export function seedLibrary(now: number): { folders: Folder[]; files: Resource[] } {
-  const folders: Folder[] = [];
-  const files: Resource[] = [];
-  let seq = 0;
-  for (let g = 10; g >= 1; g--) {
-    const gid = `g${g}`;
-    folders.push({ id: gid, name: `Grade ${g}`, parentId: null, grade: g, subject: null, updated: daysAgo(now, 1 + (g % 6)) });
-    const subjects = subjectsForGrade(g).slice(0, g >= 8 ? 6 : g >= 4 ? 3 : 2);
-    for (const subject of subjects) {
-      const sid = `${gid}-${slug(subject)}`;
-      folders.push({ id: sid, name: subject, parentId: gid, grade: g, subject, updated: daysAgo(now, 2 + ((g + subject.length) % 12)) });
-      const senior = g >= 8;
-      const plan: [Category, string, number][] = senior
-        ? [
-            ["textbook", "Textbooks", g === 10 && subject === "Mathematics" ? 2 : 1],
-            ["helping", "Helping Books", 2 + (subject.length % 3)],
-            ["past-paper", "Past Papers", g >= 9 ? 2 + (subject.length % 2) : 0],
-            ["presentation", "Slides & Worksheets", 1],
-            ["worksheet", "Slides & Worksheets", 1],
-          ]
-        : [
-            ["textbook", "", 1],
-            ["worksheet", "", 1],
-          ];
-      for (const [cat, sub, n] of plan) {
-        if (!n) continue;
-        let folderId = sid;
-        if (sub) {
-          folderId = `${sid}-${slug(sub)}`;
-          if (!folders.some((f) => f.id === folderId)) folders.push({ id: folderId, name: sub, parentId: sid, grade: g, subject, updated: daysAgo(now, 1 + ((g * 3 + sub.length) % 15)) });
-        }
-        for (const row of fileRows(g, subject, cat, n)) {
-          seq++;
-          const r = hash(seq, 77);
-          files.push({
-            id: `r${seq}`,
-            ...row,
-            title: `${row.title}.${row.ext}`,
-            size: Math.round((cat === "textbook" ? 12 + r * 30 : cat === "presentation" ? 4 + r * 14 : 0.3 + r * 3.5) * 1024 ** 2),
-            grade: g,
-            subject,
-            category: cat,
-            folderId,
-            uploadedBy: uploaders[Math.floor(hash(seq, 78) * uploaders.length)],
-            // A handful of files are fresh this week; the rest spread over the term.
-            uploadedAt: daysAgo(now, seq % 23 === 0 ? 1 + (seq % 5) : 8 + Math.floor(r * 70)),
-          });
-        }
-      }
-    }
-  }
-  return { folders, files };
+export async function createFolder(f: Omit<Folder, "id" | "updated">) {
+  return toFolder(must(await supabase.from("resource_folders").insert({ parent: f.parentId, name: f.name, grade: f.grade, subject: f.subject }).select("id, parent, name, grade, subject, updated_at").single()));
+}
+
+export async function updateFolder(f: Folder) {
+  return toFolder(must(await supabase.from("resource_folders").update({ name: f.name, grade: f.grade, subject: f.subject, updated_at: new Date().toISOString() }).eq("id", f.id).select("id, parent, name, grade, subject, updated_at").single()));
+}
+
+/** Deletes folders (sub-folders and their files go with them) and the stored files. */
+export async function deleteFolders(ids: string[], files: Resource[]) {
+  must(await supabase.from("resource_folders").delete().in("id", ids));
+  const paths = files.map((f) => f.path).filter((x): x is string => !!x);
+  if (paths.length) await supabase.storage.from("resources").remove(paths);
+}
+
+async function putFile(file: File) {
+  const path = `${session.school!.id}/${crypto.randomUUID()}/${file.name}`;
+  must(await supabase.storage.from("resources").upload(path, file, { contentType: file.type || undefined }));
+  return path;
+}
+
+/** Uploads a new resource (its file and its record). */
+export async function uploadResource(r: Resource) {
+  if (!r.file) throw new Error("No file");
+  const path = await putFile(r.file);
+  const row = must(
+    await supabase
+      .from("resources")
+      .insert({ folder: r.folderId, title: r.title, description: r.description, ext: r.ext, size: r.size, grade: r.grade, subject: r.subject, category: r.category, path })
+      .select(FILE_COLUMNS)
+      .single(),
+  ) as FileRow;
+  if (session.userId) uploaderNames.set(session.userId, r.uploadedBy);
+  return toFile(row);
+}
+
+/** Saves edited details, replacing the stored file when a new one was picked. */
+export async function updateResource(r: Resource, old: Resource) {
+  const path = r.file ? await putFile(r.file) : old.path;
+  const row = must(
+    await supabase
+      .from("resources")
+      .update({ folder: r.folderId, title: r.title, description: r.description, ext: r.ext, size: r.size, grade: r.grade, subject: r.subject, category: r.category, path })
+      .eq("id", r.id)
+      .select(FILE_COLUMNS)
+      .single(),
+  ) as FileRow;
+  if (r.file && old.path) await supabase.storage.from("resources").remove([old.path]);
+  return toFile(row);
+}
+
+export async function deleteResource(r: Resource) {
+  must(await supabase.from("resources").delete().eq("id", r.id));
+  if (r.path) await supabase.storage.from("resources").remove([r.path]);
+}
+
+/** A short-lived link to the stored file (as a download when `download` is set). */
+export async function fileUrl(r: Resource, download = false) {
+  if (r.url) return r.url;
+  if (!r.path) return null;
+  const { data } = await supabase.storage.from("resources").createSignedUrl(r.path, 300, download ? { download: r.title } : undefined);
+  return data?.signedUrl ?? null;
 }
 
 export const extOf = (name: string) => name.split(".").pop()?.toLowerCase() ?? "";
@@ -194,25 +212,3 @@ export function pathOf(folders: Folder[], id: string | null): Folder[] {
   return out;
 }
 
-/** Minimal one-page PDF so mock library files download as real documents. */
-export function placeholderPdf(title: string, lines: string[]) {
-  const esc = (s: string) => s.replace(/[\\()]/g, (c) => `\\${c}`).replace(/[^\x20-\x7e]/g, "-");
-  const text = [`BT /F1 20 Tf 60 760 Td (${esc(title)}) Tj ET`, ...lines.map((l, i) => `BT /F1 12 Tf 60 ${720 - i * 22} Td (${esc(l)}) Tj ET`)].join("\n");
-  const objs = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
-    `<< /Length ${text.length} >>\nstream\n${text}\nendstream`,
-    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-  ];
-  let pdf = "%PDF-1.4\n";
-  const offsets: number[] = [];
-  objs.forEach((o, i) => {
-    offsets.push(pdf.length);
-    pdf += `${i + 1} 0 obj\n${o}\nendobj\n`;
-  });
-  const xref = pdf.length;
-  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${offsets.map((o) => `${String(o).padStart(10, "0")} 00000 n \n`).join("")}`;
-  pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
-  return new Blob([pdf], { type: "application/pdf" });
-}

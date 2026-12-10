@@ -3,7 +3,7 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { Pagination, Select, fieldClass, ghostSm, usePaged } from "@/components/dashboard/controls";
 import { StatCard } from "@/components/dashboard/ui";
-import { useNoticeList } from "@/components/announcements/store";
+import { markRead, openAttachment, useNoticeList } from "@/components/announcements/store";
 import { AudienceTag, PriorityBadge } from "@/components/announcements/tags";
 import { pillClass, useSlidingPill } from "@/components/motion/useSlidingPill";
 import { Icon } from "@/components/ui/Icon";
@@ -12,8 +12,9 @@ import { studentRecord } from "@/lib/student";
 
 type Tab = "all" | "school" | "students" | "class";
 
-const myGrade = `Grade ${parseInt(studentRecord.section)}`;
-const tabs: { key: Tab; label: string }[] = [
+// The student record is loaded before the portal renders, so these are read at render time.
+const gradeLabel = () => `Grade ${parseInt(studentRecord.section)}`;
+const tabsFor = (myGrade: string): { key: Tab; label: string }[] => [
   { key: "all", label: "All Notices" },
   { key: "school", label: "School-Wide" },
   { key: "students", label: "Students" },
@@ -23,7 +24,7 @@ const tabs: { key: Tab; label: string }[] = [
 /** What the principal's audience picker means for this student: never staff notices or drafts. */
 const isForMe = (n: Notice, now: number) =>
   (n.status === "published" || (n.status === "scheduled" && Date.parse(n.date) <= now)) &&
-  (n.audience === "school" || n.audience === "students" || (n.audience === "classes" && n.targets.includes(myGrade)));
+  (n.audience === "school" || n.audience === "students" || (n.audience === "classes" && (n.targets.includes(gradeLabel()) || n.targets.includes(studentRecord.section))));
 
 const inTab = (n: Notice, t: Tab) => t === "all" || (t === "school" ? n.audience === "school" : t === "students" ? n.audience === "students" : n.audience === "classes");
 
@@ -66,10 +67,12 @@ function NoticeCard({ n }: { n: Notice }) {
       {open && n.attachments.length > 0 && (
         <ul className="mt-4 flex flex-wrap gap-2">
           {n.attachments.map((a) => (
-            <li key={a.name} title="Downloads open once file storage is connected" className="inline-flex items-center gap-2 rounded-xl border border-ink/10 bg-surface/60 px-3 py-2 text-[.8rem]">
-              <Icon d="M7 3h7l5 5v13H7z M14 3v5h5" className="size-4 text-primary" />
-              <span className="font-semibold">{a.name}</span>
-              <span className="text-ink/45">{formatSize(a.size)}</span>
+            <li key={a.name}>
+              <button type="button" onClick={() => openAttachment(a)} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-ink/10 bg-surface/60 px-3 py-2 text-[.8rem] hover:border-accent">
+                <Icon d="M7 3h7l5 5v13H7z M14 3v5h5" className="size-4 text-primary" />
+                <span className="font-semibold">{a.name}</span>
+                <span className="text-ink/45">{formatSize(a.size)}</span>
+              </button>
             </li>
           ))}
         </ul>
@@ -86,7 +89,7 @@ function NoticeCard({ n }: { n: Notice }) {
             {n.attachments.length === 1 ? "1 file attached" : `${n.attachments.length} files attached`}
           </span>
         )}
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={`${ghostSm} ml-auto`}>
+        <button type="button" onClick={() => (setOpen((o) => !o), markRead(n.id))} aria-expanded={open} className={`${ghostSm} ml-auto`}>
           {open ? "Show less" : "Read full notice"}
           <Icon d="M6 9l6 6 6-6" className={`size-4 transition-transform duration-300 ${open ? "rotate-180" : ""}`} />
         </button>
@@ -97,6 +100,8 @@ function NoticeCard({ n }: { n: Notice }) {
 
 /** Read-only notice feed: exactly the principal's published announcements addressed to this student. */
 export default function NoticesFeed() {
+  const myGrade = gradeLabel();
+  const tabs = tabsFor(myGrade);
   const all = useNoticeList();
   const now = useSyncExternalStore(noop, minuteNow, () => 0);
   const [tab, setTab] = useState<Tab>("all");

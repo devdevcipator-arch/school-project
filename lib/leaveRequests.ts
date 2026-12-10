@@ -1,8 +1,11 @@
 // Teacher leave requests: sent from the teacher Leave page, reviewed on the principal's Leave Requests page.
-// Front-end only: kept in this browser's storage so both portals see the same list. Replace with the API in the backend phase.
+// Stored in Supabase (leave_requests).
 
 import { useSyncExternalStore } from "react";
 import { stamp } from "./fees";
+import { session } from "./session";
+import { supabase } from "./supabase";
+import { teachers } from "./teachers";
 
 export type LeaveStatus = "Pending" | "Approved" | "Declined";
 
@@ -18,62 +21,55 @@ export type LeaveRequest = {
   status: LeaveStatus;
 };
 
-const seed: LeaveRequest[] = [
-  { id: "lv3", teacher: "Hina Javed", sent: "2026-10-23", reason: "My sister's wedding is on 29 and 30 October, so I need both days off.", from: "2026-10-29T08:00", to: "2026-10-30T14:00", status: "Pending" },
-  { id: "lv2", teacher: "Usman Tariq", sent: "2026-10-21", reason: "Doctor's appointment on Monday morning. I will be back after the second period.", from: "2026-10-26T08:00", to: "2026-10-26T09:30", status: "Approved" },
-  { id: "lv1", teacher: "Fatima Noor", sent: "2026-10-14", reason: "Family emergency, need to travel to Multan for two days.", from: "2026-10-15T08:00", to: "2026-10-16T14:00", status: "Approved" },
-];
-
-// v2: requests carry a from/to period.
-const KEY = "leave-requests-v2";
+let list: LeaveRequest[] = [];
 const listeners = new Set<() => void>();
-let cache: LeaveRequest[] | null = null;
+const emit = () => listeners.forEach((l) => l());
 
-const read = (): LeaveRequest[] => {
-  if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(KEY);
-    cache = raw ? (JSON.parse(raw) as LeaveRequest[]) : seed;
-  } catch {
-    cache = seed;
-  }
-  return cache;
-};
+type Row = { id: string; teacher: string; reason: string; from_at: string; to_at: string; status: LeaveStatus; sent_at: string };
+const toRequest = (r: Row): LeaveRequest => ({
+  id: r.id,
+  teacher: teachers.find((t) => t.id === r.teacher)?.name ?? "",
+  sent: new Date(r.sent_at).toLocaleDateString("en-CA"),
+  reason: r.reason,
+  from: r.from_at.slice(0, 16),
+  to: r.to_at.slice(0, 16),
+  status: r.status,
+});
 
-const write = (next: LeaveRequest[]) => {
-  cache = next;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {}
-  listeners.forEach((l) => l());
-};
+/** Loads the requests this user may see (principal: all teachers; teacher: their own). */
+export async function loadLeaveRequests() {
+  const { data, error } = await supabase.from("leave_requests").select("id, teacher, reason, from_at, to_at, status, sent_at").order("sent_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  list = (data as Row[]).map(toRequest);
+  emit();
+}
 
 const subscribe = (l: () => void) => {
   listeners.add(l);
-  // Another tab (e.g. the teacher portal) sent or updated a request.
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== KEY) return;
-    cache = null;
-    l();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
-  };
+  return () => listeners.delete(l);
 };
+const empty: LeaveRequest[] = [];
+export const useLeaveRequests = () => useSyncExternalStore(subscribe, () => list, () => empty);
 
-export const useLeaveRequests = () => useSyncExternalStore(subscribe, read, () => seed);
-
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
-
-export const sendLeaveRequest = (teacher: string, reason: string, from: string, to: string) =>
-  write([{ id: `lv${Date.now().toString(36)}`, teacher, sent: today(), reason, from, to, status: "Pending" }, ...read()]);
+/** Sends a request for the signed-in teacher. */
+export async function sendLeaveRequest(teacher: string, reason: string, from: string, to: string) {
+  void teacher;
+  const { data, error } = await supabase
+    .from("leave_requests")
+    .insert({ teacher: session.personId, reason: reason.trim(), from_at: from, to_at: to })
+    .select("id, teacher, reason, from_at, to_at, status, sent_at")
+    .single();
+  if (error) throw new Error(error.message);
+  list = [toRequest(data as Row), ...list];
+  emit();
+}
 
 /** "29 Oct 2026, 8:00 AM to 30 Oct 2026, 2:00 PM" */
 export const periodLabel = (r: Pick<LeaveRequest, "from" | "to">) => `${stamp(r.from)} to ${stamp(r.to)}`;
 
-export const setLeaveStatus = (id: string, status: LeaveStatus) => write(read().map((r) => (r.id === id ? { ...r, status } : r)));
+export async function setLeaveStatus(id: string, status: LeaveStatus) {
+  const { error } = await supabase.from("leave_requests").update({ status }).eq("id", id);
+  if (error) throw new Error(error.message);
+  list = list.map((r) => (r.id === id ? { ...r, status } : r));
+  emit();
+}

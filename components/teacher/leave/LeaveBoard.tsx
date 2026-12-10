@@ -27,9 +27,14 @@ export default function LeaveBoard() {
   const badRange = !!from && !!to && to <= from;
   const ready = !!reason.trim() && !!from && !!to && !badRange;
 
-  const send = () => {
+  const send = async () => {
     if (!ready) return;
-    sendLeaveRequest(me.name, reason.trim(), from, to);
+    try {
+      await sendLeaveRequest(me.name, reason.trim(), from, to);
+    } catch {
+      setToast({ text: "Could not send your request. Please try again." });
+      return;
+    }
     setReason("");
     setFrom("");
     setTo("");

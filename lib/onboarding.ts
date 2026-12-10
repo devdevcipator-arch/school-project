@@ -2,7 +2,7 @@
 // Collects exactly the school-level settings the platform reads today, nothing more:
 // school identity, calendar, timings, classes, subjects, fee rules (status only, no amounts)
 // and attendance / grading thresholds. Teachers and students are added later from their own boards.
-// Front-end phase: defaults mirror the current mock constants; replace with the API in the backend phase.
+// Defaults are the starting values of a new school; each step is saved to Supabase.
 
 import { supabase } from "./supabase";
 import { refreshPrincipalAccount } from "./principalAccount";
@@ -346,21 +346,31 @@ export const ampm = (hm: string) => {
 };
 
 // The finished setup the principal can edit later from Principal > School Profile.
-// Front-end phase: kept in this browser; replace with the school settings API in the backend phase.
-export const SETTINGS_KEY = "school-settings-v1";
 
-export function loadSettings(fallback: Onboarding): Onboarding {
-  try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) return { ...fallback, ...(JSON.parse(raw) as Onboarding) };
-  } catch {}
-  return fallback;
+/** Every saved step, on top of `base` for anything not stored yet. */
+export async function loadAllSteps(base: Onboarding): Promise<Onboarding> {
+  const [school, calendar, timings, grades, subjects, policies] = await Promise.all([loadSchoolStep(), loadCalendarStep(), loadTimingsStep(), loadClassesStep(), loadSubjectsStep(), loadPoliciesStep()]);
+  return {
+    ...base,
+    ...(school && { school }),
+    ...(calendar && { calendar }),
+    ...(timings && { timings }),
+    ...(grades && { grades }),
+    ...(subjects && { subjects }),
+    ...(policies && { fees: { ...base.fees, ...policies.fees }, policies: policies.policies }),
+  };
 }
 
-export function saveSettings(d: Onboarding) {
-  try {
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(d));
-  } catch {}
+/** Saves every step in order. Returns an error message, or null on success. */
+export async function saveAllSteps(d: Onboarding): Promise<string | null> {
+  return (
+    (await saveSchoolStep(d.school)) ??
+    (await saveCalendarStep(d.calendar)) ??
+    (await saveTimingsStep(d.timings)) ??
+    (await saveClassesStep(d.grades)) ??
+    (await saveSubjectsStep(d)) ??
+    (await savePoliciesStep(d.fees, d.policies))
+  );
 }
 
 /** Every editable step (all but Review) with its problems, in step order. */

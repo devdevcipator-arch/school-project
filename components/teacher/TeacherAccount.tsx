@@ -5,14 +5,11 @@ import { Field, fieldClass } from "@/components/auth/fields";
 import ChangePasswordForm from "@/components/shared/ChangePasswordForm";
 import { accountPanel } from "@/components/shared/accountParts";
 import { teacher } from "@/lib/teacher";
-import { emailFor, teachers } from "@/lib/teachers";
-import { principal } from "@/lib/principal";
+import { session } from "@/lib/session";
+import { teachers } from "@/lib/teachers";
 
 // Teacher > My Profile: sign-in email, password change and the class assignment set by the principal.
-// Front-end phase: the assignment is read from the principal's teacher roster.
-
-const record = teachers.find((t) => t.name === teacher.name);
-const email = record?.email ?? emailFor(teacher.name);
+// The assignment is read from the signed-in teacher's own record.
 
 /** "10-A" to "Class 10 - Section A". */
 const classLabel = (c: string) => {
@@ -33,6 +30,8 @@ const pill = "rounded-full border px-3.5 py-1.5 text-[.85rem] font-semibold";
 const None = () => <span className="text-[.9rem] text-ink/50">Not assigned</span>;
 
 export default function TeacherAccount() {
+  const record = teachers.find((t) => t.id === session.personId);
+  const email = record?.email || session.email;
   const classTeacher = record?.classTeacher ?? null;
   const classes = record?.classes ?? [];
   const subjects = record?.subjects ?? [];
@@ -48,7 +47,7 @@ export default function TeacherAccount() {
             <div className="min-w-0">
               <h2 className="truncate text-[1.2rem] font-extrabold tracking-tight">{teacher.name}</h2>
               <p className="truncate text-[.88rem] text-ink/55">
-                {teacher.role}, {principal.school}
+                {teacher.role}, {session.school?.name}
               </p>
             </div>
           </div>

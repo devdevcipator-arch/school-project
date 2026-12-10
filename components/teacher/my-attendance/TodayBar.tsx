@@ -30,11 +30,14 @@ export default function TodayBar({
   dateLabel,
   today,
   lastDay,
+  workday,
 }: {
   dateLabel: string;
   /** Today's record, or undefined on weekends and breaks. */
   today?: DayRecord;
   lastDay?: DayRecord;
+  /** A school day with no check-in yet. */
+  workday?: boolean;
 }) {
   const [nowMins, setNowMins] = useState(() => {
     const d = new Date();
@@ -56,7 +59,10 @@ export default function TodayBar({
 
   let heading: string;
   let line: React.ReactNode;
-  if (!today) {
+  if (!today && workday) {
+    heading = "Not checked in yet";
+    line = "Switch to Checked in when you arrive.";
+  } else if (!today) {
     heading = "No school today";
     line = lastDay ? (
       <>

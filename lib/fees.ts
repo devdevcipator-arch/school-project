@@ -1,36 +1,40 @@
 // Student fee tracking: installment plans, due dates, payment records and each student's
-// installment behavior from the day they enrolled, with a deterministic mock ledger.
+// installment behavior from the day they enrolled, loaded from Supabase.
 // Platform rule: fees are tracked by status, dates and behavior only. No amounts or currency.
-// Replace with real API data in the backend phase.
 
-import { AS_OF, hash, students, type Student } from "./students";
+import { session } from "./session";
+import { AS_OF, fetchAll, students, type Student } from "./students";
+import { supabase } from "./supabase";
 
 /* ---------------- Calendar ---------------- */
 
-/** Fees fall due on this day of the month. */
-export const DUE_DAY = 15;
-/** Two or more unpaid months makes a critical defaulter. */
-export const DEFAULTER_MONTHS = 2;
+/** Fees fall due on this day of the month (school setting). */
+export let DUE_DAY = 15;
+/** This many unpaid months makes a critical defaulter (school setting). */
+export let DEFAULTER_MONTHS = 2;
+/** First month of the academic year, 0 = January (school setting). */
+let START_IDX = 3;
 
 const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const pad = (n: number, w = 2) => String(n).padStart(w, "0");
 
-/** Academic years run April to March, e.g. 2026 gives "2026-27". */
+/** Academic years start in the school's start month, e.g. 2026 gives "2026-27". */
 export const yearLabel = (start: number) => `${start}-${pad((start + 1) % 100)}`;
-/** The twelve months (yyyy-mm) of the academic year starting in April of `start`. */
-export const academicMonths = (start: number) => Array.from({ length: 12 }, (_, k) => `${start + (k >= 9 ? 1 : 0)}-${pad(((3 + k) % 12) + 1)}`);
+/** The twelve months (yyyy-mm) of the academic year starting in `start`. */
+export const academicMonths = (start: number) => Array.from({ length: 12 }, (_, k) => `${start + (START_IDX + k >= 12 ? 1 : 0)}-${pad(((START_IDX + k) % 12) + 1)}`);
 
-const CURRENT_START = Number(AS_OF.slice(0, 4)) - (Number(AS_OF.slice(5, 7)) < 4 ? 1 : 0);
-export const ACADEMIC_YEAR = yearLabel(CURRENT_START);
+const startOf = (iso: string) => Number(iso.slice(0, 4)) - (Number(iso.slice(5, 7)) - 1 < START_IDX ? 1 : 0);
+let CURRENT_START = startOf(AS_OF);
+export let ACADEMIC_YEAR = yearLabel(CURRENT_START);
 /** Months of the current academic year. */
-export const MONTHS = academicMonths(CURRENT_START);
+export const MONTHS: string[] = academicMonths(CURRENT_START);
 
 /** Academic year a date falls in, e.g. "2026-02-10" gives "2025-26". */
-export const academicYearOf = (iso: string) => yearLabel(Number(iso.slice(0, 4)) - (Number(iso.slice(5, 7)) < 4 ? 1 : 0));
+export const academicYearOf = (iso: string) => yearLabel(startOf(iso));
 
-/** Month names in academic order (April first), as "04" ... "03" with labels. */
-export const academicMonthNames = academicMonths(2000).map((m) => ({ mm: m.slice(5, 7), name: monthNames[Number(m.slice(5, 7)) - 1] }));
+/** Month names in academic order (start month first), as "04" ... "03" with labels. */
+export const academicMonthNames: { mm: string; name: string }[] = [];
 
 /** "2026-10" to "October 2026". */
 export const monthLabel = (ym: string) => `${monthNames[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
@@ -46,19 +50,37 @@ export function stamp(iso: string) {
 
 const DAY = 86_400_000;
 const toDay = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) / DAY;
-const fromDay = (n: number) => new Date(n * DAY).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string) => toDay(to) - toDay(from);
 
 export type Period = { key: string; label: string; months: string[] };
 
 /** Month and term choices for the period selector (current year), newest first; months stop at the current one. */
-export const periods: Period[] = [
-  ...MONTHS.filter((m) => m <= AS_OF.slice(0, 7))
-    .reverse()
-    .map((m) => ({ key: m, label: monthLabel(m), months: [m] })),
-  { key: "term1", label: `First Term (Apr - Sep ${CURRENT_START})`, months: MONTHS.slice(0, 6) },
-  { key: "term2", label: `Second Term (Oct ${CURRENT_START} - Mar ${CURRENT_START + 1})`, months: MONTHS.slice(6) },
-];
+export const periods: Period[] = [];
+
+/** Recomputes the calendar from the school's settings. */
+function setCalendar() {
+  const sc = session.school;
+  if (sc) {
+    DUE_DAY = sc.fee_due_day;
+    DEFAULTER_MONTHS = sc.defaulter_months;
+    START_IDX = Math.max(0, monthNames.indexOf(sc.year_start_month));
+  }
+  CURRENT_START = startOf(AS_OF);
+  ACADEMIC_YEAR = yearLabel(CURRENT_START);
+  MONTHS.splice(0, 12, ...academicMonths(CURRENT_START));
+  academicMonthNames.splice(0, 12, ...academicMonths(2000).map((m) => ({ mm: m.slice(5, 7), name: monthNames[Number(m.slice(5, 7)) - 1] })));
+  const span = (ms: string[]) => `${monthShort(ms[0])} ${ms[0].slice(0, 4)} - ${monthShort(ms[5])} ${ms[5].slice(0, 4)}`;
+  periods.splice(
+    0,
+    periods.length,
+    ...MONTHS.filter((m) => m <= AS_OF.slice(0, 7))
+      .reverse()
+      .map((m) => ({ key: m, label: monthLabel(m), months: [m] })),
+    { key: "term1", label: `First Term (${span(MONTHS.slice(0, 6))})`, months: MONTHS.slice(0, 6) },
+    { key: "term2", label: `Second Term (${span(MONTHS.slice(6))})`, months: MONTHS.slice(6) },
+  );
+}
+setCalendar();
 export const CURRENT_PERIOD = AS_OF.slice(0, 7);
 
 /* ---------------- Plans & payments ---------------- */
@@ -90,6 +112,8 @@ export type Installment = {
   months: string[];
   due: string;
   payments: Payment[];
+  /** Note the class teacher left on the Class Fees register. */
+  remark?: string;
 };
 
 export type FeeAccount = {
@@ -287,85 +311,49 @@ export function paymentRecords(a: FeeAccount) {
 /** Every payment by every student since they joined, newest first. */
 export const allPayments = (list: FeeAccount[]) => list.flatMap((a) => a.installments.flatMap((i) => i.payments.map((p) => entry(a, i, p)))).sort((x, y) => y.p.at.localeCompare(x.p.at));
 
-/* ---------------- Mock ledger ---------------- */
+/* ---------------- Ledger (Supabase) ---------------- */
 
-type Habit = "prompt" | "late" | "partial" | "lapse" | "defaulter";
+export const accounts: FeeAccount[] = [];
 
-function payment(seed: number, k: number, date: string, kind: Payment["kind"]): Payment {
-  const r = (n: number) => hash(seed * 97 + k, n);
-  return {
-    id: `p${seed}-${k}`,
-    at: `${date}T${pad(9 + Math.floor(r(2) * 7))}:${pad(Math.floor(r(3) * 60))}`,
-    kind,
-  };
-}
+const localStamp = (ts: string) => {
+  const d = new Date(ts);
+  return `${d.toLocaleDateString("en-CA")}T${d.toTimeString().slice(0, 5)}`;
+};
 
-function planFor(seed: number, start: number): Plan {
-  const r = start === CURRENT_START ? hash(seed * 7 + 5, 211) : hash(seed * 11 + start, 523);
-  return r < 0.06 ? "annual" : r < 0.18 ? "biannual" : "monthly";
-}
-
-function buildAccount(s: Student): FeeAccount {
-  const r = (n: number) => hash(s.seed * 7 + n, 211);
-  const b = r(6);
-  // A student's habit is stable across years; upfront payers are reliable.
-  const habitFor = (plan: Plan): Habit =>
-    plan !== "monthly" ? (b < 0.85 ? "prompt" : "late") : b < 0.62 ? "prompt" : b < 0.8 ? "late" : b < 0.88 ? "partial" : b < 0.94 ? "lapse" : "defaulter";
-  // Even prompt payers slip occasionally; late payers are sometimes on time.
-  const slip = r(8);
-  const first = Number(s.enrolled.slice(0, 4));
-  const plansByYear: Record<string, Plan> = {};
-  const installments: Installment[] = [];
-  let k = 0;
-
-  for (let start = first; start <= CURRENT_START; start++) {
-    const year = yearLabel(start);
-    const plan = planFor(s.seed, start);
-    plansByYear[year] = plan;
-    const months = academicMonths(start);
-    const groups = plan === "monthly" ? months.map((m) => [m]) : plan === "biannual" ? [months.slice(0, 6), months.slice(6)] : [months];
-    const yearInst: Installment[] = groups.map((ms, gi) => ({
-      id: `IN-${ms[0].slice(2, 4)}${ms[0].slice(5, 7)}-${pad(s.seed, 4)}`,
-      year,
-      label: plan === "monthly" ? monthLabel(ms[0]) : plan === "biannual" ? `Installment ${gi + 1} (${monthShort(ms[0])} - ${monthShort(ms.at(-1)!)} ${year})` : `Full Annual ${year}`,
-      months: ms,
-      due: `${ms[0]}-${DUE_DAY}`,
-      payments: [],
-    }));
-
-    const habit = habitFor(plan);
-    const current = start === CURRENT_START;
-    // Lapses and defaults only exist in the current year; earlier years were settled in full.
-    const lastDue = yearInst.reduce((idx, i, n) => (i.due < AS_OF ? n : idx), -1);
-    const stopped = current ? (habit === "defaulter" ? 2 + Math.floor(r(7) * 3) : habit === "lapse" ? 1 : 0) : 0;
-    const lateBias = habit === "defaulter" || habit === "lapse" ? 0.5 : habit === "late" ? 0.75 : habit === "prompt" ? slip * 0.12 : 0.2;
-
-    yearInst.forEach((inst, n) => {
-      const rk = (x: number) => hash(s.seed * 31 + k, 300 + x);
-      const dueDay = toDay(inst.due);
-      const pay = (day: number, kind: Payment["kind"], j = 0) => {
-        const date = fromDay(day);
-        if (date <= AS_OF) inst.payments.push(payment(s.seed, k * 3 + j, date, kind));
-      };
-      k++;
-      if (stopped && n > lastDue - stopped && n <= lastDue + 1) return;
-      if (habit === "partial" && rk(2) < 0.6) {
-        pay(dueDay - 6 + Math.floor(rk(3) * 8), "part", 0);
-        pay(dueDay + 18 + Math.floor(rk(4) * 40), "final", 1);
-      } else if (rk(1) < lateBias) {
-        pay(dueDay + 2 + Math.floor(rk(5) * 38), "final");
-      } else {
-        pay(dueDay - 14 + Math.floor(rk(6) * 14), "final");
-      }
-    });
-    installments.push(...yearInst);
+/** Loads every plan, installment and payment this user may see, and builds one account per student. */
+export async function loadFees() {
+  setCalendar();
+  if (session.role !== "student") await supabase.rpc("ensure_fee_year");
+  const [plans, inst, pays] = await Promise.all([
+    fetchAll<{ student: string; academic_year: string; plan: Plan }>((f, t) => supabase.from("student_fee_plans").select("student, academic_year, plan").range(f, t)),
+    fetchAll<{ id: string; student: string; academic_year: string; label: string; months: string[]; due: string; remark: string }>((f, t) =>
+      supabase.from("fee_installments").select("id, student, academic_year, label, months, due, remark").order("due").range(f, t),
+    ),
+    fetchAll<{ id: string; installment: string; paid_at: string; kind: Payment["kind"] }>((f, t) =>
+      supabase.from("fee_payments").select("id, installment, paid_at, kind").order("paid_at").range(f, t),
+    ),
+  ]);
+  const payBy = new Map<string, Payment[]>();
+  for (const p of pays) payBy.set(p.installment, [...(payBy.get(p.installment) ?? []), { id: p.id, at: localStamp(p.paid_at), kind: p.kind }]);
+  const instBy = new Map<string, Installment[]>();
+  for (const i of inst) {
+    instBy.set(i.student, [
+      ...(instBy.get(i.student) ?? []),
+      { id: i.id, year: i.academic_year, label: i.label, months: i.months.map((m) => m.slice(0, 7)), due: i.due, payments: payBy.get(i.id) ?? [], remark: i.remark },
+    ]);
   }
-
-  const years = Object.keys(plansByYear);
-  return { student: s, plan: plansByYear[ACADEMIC_YEAR], plans: plansByYear, years, installments };
+  const planBy = new Map<string, Record<string, Plan>>();
+  for (const p of plans) planBy.set(p.student, { ...planBy.get(p.student), [p.academic_year]: p.plan });
+  accounts.splice(
+    0,
+    accounts.length,
+    ...students.map((st) => {
+      const byYear = planBy.get(st.id) ?? {};
+      const years = Object.keys(byYear).sort();
+      return { student: st, plan: byYear[ACADEMIC_YEAR] ?? "monthly", plans: byYear, years: years.length ? years : [ACADEMIC_YEAR], installments: instBy.get(st.id) ?? [] };
+    }),
+  );
 }
-
-export const accounts: FeeAccount[] = students.map(buildAccount);
 
 /**
  * Whether a payment date falls in the chosen academic year and month.

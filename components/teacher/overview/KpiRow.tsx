@@ -6,7 +6,7 @@ import type { ClassOverview } from "@/lib/teacher";
 export default function KpiRow({ c }: { c: ClassOverview }) {
   const { present, absent, leave } = c.attendance;
   const total = present + absent + leave;
-  const rate = ((present / total) * 100).toFixed(1);
+  const rate = total ? ((present / total) * 100).toFixed(1) : "0.0";
   const resources = c.resources.books + c.resources.guides + c.resources.materials;
 
   return (

@@ -1,5 +1,4 @@
-// Announcements & Circulars: types + front-end mock data.
-// Replace the mock list with real API data in the backend phase.
+// Announcements & Circulars: types and helpers. Notices are stored in Supabase (see components/announcements/store).
 
 export type AudienceKey = "school" | "staff" | "students" | "classes";
 export type Priority = "normal" | "important" | "urgent";
@@ -37,7 +36,14 @@ export const channels: { key: Channel; label: string }[] = [
   { key: "sms", label: "Direct SMS / Email Notification" },
 ];
 
-export type Attachment = { name: string; size: number };
+export type Attachment = {
+  name: string;
+  size: number;
+  /** Where the file is stored (bucket notice-files). */
+  path?: string;
+  /** The picked file, until it is uploaded. */
+  file?: File;
+};
 
 export type Notice = {
   id: string;
@@ -64,152 +70,6 @@ export function readUnit(a: AudienceKey) {
   return a === "staff" ? "Teachers" : a === "school" ? "Recipients" : "Students";
 }
 
-export const notices: Notice[] = [
-  {
-    id: "n1",
-    title: "Rain emergency: early dismissal at 12:00 PM today",
-    body: "<p>Due to heavy rain warnings, <strong>school will dismiss at 12:00 PM</strong>. Parents please arrange early pickup.</p><ul><li>Buses leave at 12:15 PM</li><li>Afternoon tests are postponed</li></ul>",
-    audience: "school",
-    targets: [],
-    category: "Emergency Alert",
-    priority: "urgent",
-    status: "published",
-    date: "2026-10-13T08:05:00",
-    author: "Principal Office",
-    attachments: [],
-    channels: ["feed", "banner", "sms"],
-    reads: { read: 588, total: 672 },
-    pinned: true,
-  },
-  {
-    id: "n2",
-    title: "Mid-term exam datesheet released",
-    body: "<p>Mid-term exams begin <strong>Monday, 26 October</strong>. The full datesheet is attached. Students must reach the hall 15 minutes early.</p>",
-    audience: "students",
-    targets: [],
-    category: "Exam / Academic",
-    priority: "important",
-    status: "published",
-    date: "2026-10-12T10:30:00",
-    author: "Principal Office",
-    attachments: [{ name: "Midterm-Datesheet-2026.pdf", size: 412_000 }],
-    channels: ["feed", "sms"],
-    reads: { read: 571, total: 642 },
-    pinned: false,
-  },
-  {
-    id: "n3",
-    title: "Staff meeting: term progress review at 2:00 PM",
-    body: "<p>All teachers please join in the conference room. Bring your class progress sheets.</p>",
-    audience: "staff",
-    targets: [],
-    category: "Administrative / HR",
-    priority: "normal",
-    status: "published",
-    date: "2026-10-12T07:45:00",
-    author: "Principal Office",
-    attachments: [],
-    channels: ["feed"],
-    reads: { read: 24, total: 30 },
-    pinned: false,
-  },
-  {
-    id: "n4",
-    title: "Grade 9 & 10 board exam registration deadline",
-    body: "<p>Board registration forms must be submitted by <strong>20 October</strong>. Class teachers will collect the forms.</p>",
-    audience: "classes",
-    targets: ["Grade 9", "Grade 10"],
-    category: "Exam / Academic",
-    priority: "important",
-    status: "published",
-    date: "2026-10-10T09:00:00",
-    author: "Principal Office",
-    attachments: [{ name: "Board-Registration-Form.pdf", size: 238_000 }],
-    channels: ["feed", "sms"],
-    reads: { read: 112, total: 130 },
-    pinned: false,
-  },
-  {
-    id: "n5",
-    title: "Science faculty: lab safety guidelines update",
-    body: "<p>Updated lab safety guidelines are attached. Please brief your classes before the next practical.</p>",
-    audience: "staff",
-    targets: [],
-    category: "Administrative / HR",
-    priority: "normal",
-    status: "published",
-    date: "2026-10-08T11:20:00",
-    author: "Principal Office",
-    attachments: [{ name: "Lab-Safety-v3.pdf", size: 1_240_000 }],
-    channels: ["feed"],
-    reads: { read: 5, total: 6 },
-    pinned: false,
-  },
-  {
-    id: "n6",
-    title: "Annual Sports Day on 5 November",
-    body: "<p>Sports Day will be held on the main ground. Trials for track events start next week.</p>",
-    audience: "school",
-    targets: [],
-    category: "Event / Sports",
-    priority: "normal",
-    status: "scheduled",
-    date: "2026-10-16T08:00:00",
-    author: "Principal Office",
-    attachments: [],
-    channels: ["feed", "sms"],
-    reads: { read: 0, total: 672 },
-    pinned: false,
-  },
-  {
-    id: "n7",
-    title: "October fee deadline reminder",
-    body: "<p>October fees are due by the <strong>15th</strong>. Please clear dues to avoid the late list.</p>",
-    audience: "students",
-    targets: [],
-    category: "General Notice",
-    priority: "normal",
-    status: "published",
-    date: "2026-10-05T09:10:00",
-    author: "Principal Office",
-    attachments: [],
-    channels: ["feed", "sms"],
-    reads: { read: 498, total: 642 },
-    pinned: false,
-  },
-  {
-    id: "n8",
-    title: "Exam invigilation duty roster",
-    body: "<p>Draft roster for mid-term invigilation. Finalise after HOD review.</p>",
-    audience: "staff",
-    targets: [],
-    category: "Exam / Academic",
-    priority: "normal",
-    status: "draft",
-    date: "2026-10-11T16:40:00",
-    author: "Principal Office",
-    attachments: [{ name: "Invigilation-Roster.pdf", size: 96_000 }],
-    channels: ["feed"],
-    reads: { read: 0, total: 30 },
-    pinned: false,
-  },
-  {
-    id: "n9",
-    title: "Winter uniform from 1 November",
-    body: "<p>Students switch to winter uniform from <strong>1 November</strong>. Navy sweaters and blazers only.</p>",
-    audience: "students",
-    targets: [],
-    category: "General Notice",
-    priority: "normal",
-    status: "published",
-    date: "2026-09-28T12:00:00",
-    author: "Principal Office",
-    attachments: [],
-    channels: ["feed"],
-    reads: { read: 615, total: 642 },
-    pinned: false,
-  },
-];
 
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

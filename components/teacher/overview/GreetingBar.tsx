@@ -3,7 +3,9 @@
 import { useSyncExternalStore } from "react";
 import StatusSwitch, { useTeacherStatus } from "@/components/teacher/StatusSwitch";
 import { Icon } from "@/components/ui/Icon";
+import { me } from "@/lib/myAttendance";
 import { teacher, teacherToday } from "@/lib/teacher";
+import { clock } from "@/lib/teachers";
 
 // Date and greeting come from the viewer's clock, so they render on the client only.
 const noop = () => () => {};
@@ -28,7 +30,7 @@ function Chip({ icon, children }: { icon: string; children: React.ReactNode }) {
 export default function GreetingBar() {
   const [greeting, date] = useSyncExternalStore(noop, clientNow, () => "Welcome back|").split("|");
   const status = useTeacherStatus();
-  const statusText = status === "in" ? `Checked in at ${teacherToday.checkIn}` : "Checked out";
+  const statusText = status === "in" && me.checkIn.time ? `Checked in at ${clock(me.checkIn.time)}` : status === "in" ? "Checked in" : "Checked out";
 
   return (
     <section className="relative overflow-hidden rounded-[20px] bg-linear-135 from-ink via-[#0b2a38] to-primary p-5 text-surface shadow-[0_18px_40px_rgba(6,30,41,.18)] sm:p-6">

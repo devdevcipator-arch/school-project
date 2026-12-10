@@ -6,16 +6,22 @@ import ReportCard from "@/components/reports/ReportCard";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { mySections, rosterOf } from "@/lib/classAttendance";
-import { addReport, getReports, removeReport, restoreReports, useProgressReports } from "@/lib/progressReports";
+import { NoClasses } from "@/components/teacher/NoClasses";
+import { addReport, removeReport, useProgressReports } from "@/lib/progressReports";
 
 const labelClass = "mb-1.5 block text-[.74rem] font-bold uppercase tracking-[.12em] text-ink/50";
 
 /** Write a progress report for a student, and see every report written so far. */
 export default function ReportsHub() {
+  if (!mySections.length) return <NoClasses />;
+  return <Hub />;
+}
+
+function Hub() {
   const reports = useProgressReports();
   const [section, setSection] = useState(mySections[0].section);
   const roster = useMemo(() => rosterOf(section), [section]);
-  const [studentId, setStudentId] = useState(roster[0].id);
+  const [studentId, setStudentId] = useState(roster[0]?.id ?? "");
   const [timeFrame, setTimeFrame] = useState("");
   const [description, setDescription] = useState("");
   const [tried, setTried] = useState(false);
@@ -27,11 +33,16 @@ export default function ReportsHub() {
   const valid = timeFrame.trim() && description.trim();
   const shown = filter === "all" ? reports : reports.filter((r) => r.section === filter);
 
-  const submit = (e: React.FormEvent) => {
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setTried(true);
-    if (!valid) return;
-    addReport({ studentId: s.id, studentName: s.name, section, timeFrame: timeFrame.trim(), description: description.trim() });
+    if (!valid || !s) return;
+    try {
+      await addReport({ studentId: s.id, studentName: s.name, section, timeFrame: timeFrame.trim(), description: description.trim() });
+    } catch {
+      setToast({ text: "Could not save the report. Please try again." });
+      return;
+    }
     setTimeFrame("");
     setDescription("");
     setTried(false);
@@ -39,9 +50,8 @@ export default function ReportsHub() {
   };
 
   const remove = (id: string, name: string) => {
-    const before = getReports();
-    removeReport(id);
-    setToast({ text: `Report for ${name} deleted.`, action: { label: "Undo", run: () => (restoreReports(before), setToast(null)) } });
+    const undo = removeReport(id, () => setToast({ text: "Could not delete the report. Please try again." }));
+    setToast({ text: `Report for ${name} deleted.`, action: { label: "Undo", run: () => (undo(), setToast(null)) } });
   };
 
   return (
@@ -56,7 +66,7 @@ export default function ReportsHub() {
             value={section}
             onChange={(v) => {
               setSection(v);
-              setStudentId(rosterOf(v)[0].id);
+              setStudentId(rosterOf(v)[0]?.id ?? "");
             }}
           >
             {mySections.map((x) => (

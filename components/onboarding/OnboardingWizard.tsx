@@ -6,7 +6,7 @@ import { Logo } from "@/components/layout/Logo";
 import { Spinner } from "@/components/auth/fields";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon, iconPaths } from "@/components/ui/Icon";
-import { defaults, loadCalendarStep, loadClassesStep, loadPoliciesStep, loadSchoolStep, loadSubjectsStep, loadTimingsStep, saveCalendarStep, saveClassesStep, savePoliciesStep, saveSchoolStep, saveSettings, saveSubjectsStep, saveTimingsStep, sectionTotal, steps, validateStep, type Errors, type Onboarding, type StepKey } from "@/lib/onboarding";
+import { defaults, loadCalendarStep, loadClassesStep, loadPoliciesStep, loadSchoolStep, loadSubjectsStep, loadTimingsStep, saveCalendarStep, saveClassesStep, savePoliciesStep, saveSchoolStep, saveSubjectsStep, saveTimingsStep, sectionTotal, steps, validateStep, type Errors, type Onboarding, type StepKey } from "@/lib/onboarding";
 import { CalendarStep, ClassesStep, PoliciesStep, ReviewStep, SchoolStep, SubjectsStep, TimingsStep, type StepProps } from "./steps";
 
 // Front-end phase: the draft is kept in this browser so a refresh does not lose progress.
@@ -174,10 +174,8 @@ export default function OnboardingWizard() {
   const finish = async () => {
     const bad = firstInvalid(steps.length - 2);
     if (bad) return showErrors(bad.i, bad.found);
+    // Every step was saved on Continue; finishing only clears this browser's draft.
     setStatus("saving");
-    // Front-end phase: simulate saving the school setup.
-    await new Promise((r) => setTimeout(r, 1200));
-    saveSettings(data);
     try {
       localStorage.removeItem(KEY);
     } catch {}

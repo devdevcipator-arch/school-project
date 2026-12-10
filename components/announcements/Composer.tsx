@@ -190,7 +190,7 @@ function Uploader({ files, onChange }: { files: Attachment[]; onChange: (f: Atta
     const rejected: string[] = [];
     for (const f of Array.from(list)) {
       if (!ALLOWED.test(f.name) || f.size > MAX_BYTES) rejected.push(f.name);
-      else if (!files.some((x) => x.name === f.name)) ok.push({ name: f.name, size: f.size });
+      else if (!files.some((x) => x.name === f.name)) ok.push({ name: f.name, size: f.size, file: f });
     }
     setError(rejected.length ? `Skipped ${rejected.join(", ")}: only PDF, PNG or JPG up to 10 MB.` : "");
     if (ok.length) onChange([...files, ...ok]);
@@ -305,7 +305,7 @@ export default function Composer({ initial, onClose, onSubmit }: { initial: Noti
   const [errors, setErrors] = useState<Errors>({});
   const [preview, setPreview] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [id] = useState(() => initial?.id ?? `n-${crypto.randomUUID()}`);
+  const [id] = useState(() => initial?.id ?? crypto.randomUUID());
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 

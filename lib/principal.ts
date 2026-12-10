@@ -1,7 +1,11 @@
-// Principal portal: navigation + front-end mock data.
-// Replace the mock objects with real API data in the backend phase.
+// Principal portal: navigation, page titles and the Overview figures (computed from Supabase data).
 
-import { accounts, unpaidMonths } from "./fees";
+import { readNotices } from "@/components/announcements/store";
+import { formatDate, plainText } from "./announcements";
+import { accounts, CURRENT_PERIOD, monthLabel, recordFor, unpaidMonths } from "./fees";
+import { session } from "./session";
+import { AS_OF, attendanceLogs, gradeNum, students } from "./students";
+import { clock, teachers } from "./teachers";
 
 export const principalNav = [
   { href: "/principal", label: "Overview", icon: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z" },
@@ -69,48 +73,29 @@ export const principalTitles: Record<string, { eyebrow: string; title: string; d
   },
 };
 
-export const principal = {
-  name: "Dr. Sara Ahmed",
-  initials: "SA",
-  email: "sara.ahmed@greenfield.edu.pk",
-  school: "Greenfield Public School",
-};
+/** The signed-in principal and their school; filled by computePrincipal(). */
+export const principal = { name: "", initials: "", email: "", school: "" };
 
 export const kpis = {
-  teachers: { total: 30, onDuty: 30, trend: 3.4 },
-  students: { total: 642, boys: 338, girls: 304, grades: 10, trend: 2.1 },
-  attendance: { percent: 94.2, present: 605, total: 642, trend: 1.3 },
-  fees: { total: 642, paid: 518, pending: 83, overdue: 41, trend: -4.8 },
+  teachers: { total: 0, onDuty: 0, trend: 0 },
+  students: { total: 0, boys: 0, girls: 0, grades: 0, trend: 0 },
+  attendance: { percent: 0, present: 0, total: 0, trend: 0 },
+  fees: { total: 0, paid: 0, pending: 0, overdue: 0, trend: 0 },
 };
 
 export const teacherCheckins = {
-  present: 28,
-  late: 2,
+  present: 0,
+  late: 0,
   absent: 0,
-  total: 30,
-  feed: [
-    { name: "Ali Raza", subject: "Mathematics", time: "07:42 AM", status: "On time" as const },
-    { name: "Hina Javed", subject: "English", time: "07:48 AM", status: "On time" as const },
-    { name: "Usman Tariq", subject: "Physics", time: "08:14 AM", status: "Late" as const },
-    { name: "Fatima Noor", subject: "Urdu", time: "07:51 AM", status: "On time" as const },
-    { name: "Bilal Khan", subject: "Computer", time: "08:21 AM", status: "Late" as const },
-  ],
+  total: 0,
+  feed: [] as { name: string; subject: string; time: string; status: "On time" | "Late" }[],
 };
 
-export const classAttendance = [
-  { grade: "Grade 1", percent: 96 },
-  { grade: "Grade 2", percent: 94 },
-  { grade: "Grade 3", percent: 97 },
-  { grade: "Grade 4", percent: 78 },
-  { grade: "Grade 5", percent: 92 },
-  { grade: "Grade 6", percent: 95 },
-  { grade: "Grade 7", percent: 89 },
-  { grade: "Grade 8", percent: 76 },
-  { grade: "Grade 9", percent: 93 },
-  { grade: "Grade 10", percent: 91 },
-];
+/** Today's attendance per grade, for grades whose register is in. */
+export const classAttendance: { grade: string; percent: number }[] = [];
 
-export const LOW_ATTENDANCE = 80;
+/** Classes under this % are flagged (school policy). */
+export let LOW_ATTENDANCE = 80;
 
 // Unpaid students grouped by how many months of fees are past due (same rule as the Fees page).
 const lateBuckets = [
@@ -118,37 +103,101 @@ const lateBuckets = [
   { bucket: "2 months", match: (m: number) => m === 2, tone: "serious" as const },
   { bucket: "3 months", match: (m: number) => m >= 3, tone: "danger" as const },
 ];
-const lateMonths = accounts.map((a) => unpaidMonths(a));
-const overdueCount = lateMonths.filter((m) => m >= 1).length;
-const severeCount = lateMonths.filter((m) => m >= 3).length;
+let overdueCount = 0;
+let severeCount = 0;
 
 // Fee status is tracked by student count only (paid vs not paid), never by amount.
 export const feeOverview = {
-  monthTotal: 642,
-  monthPaid: 518,
-  aging: lateBuckets.map(({ bucket, match, tone }) => ({ bucket, count: lateMonths.filter(match).length, tone })),
-  topPending: [
-    { grade: "Grade 9", unpaid: 9, total: 66 },
-    { grade: "Grade 7", unpaid: 8, total: 64 },
-    { grade: "Grade 10", unpaid: 7, total: 64 },
-    { grade: "Grade 4", unpaid: 6, total: 62 },
-  ],
+  monthTotal: 0,
+  monthPaid: 0,
+  aging: [] as { bucket: string; count: number; tone: "warn" | "serious" | "danger" }[],
+  topPending: [] as { grade: string; unpaid: number; total: number }[],
 };
 
 export type Audience = "Teachers Only" | "Students Only" | "School-Wide";
 
-export const announcements: { title: string; text: string; audience: Audience; when: string }[] = [
-  { title: "Mid-term exam schedule released", text: "Exams begin Monday, 26 October. Date sheets are on the student dashboard.", audience: "Students Only", when: "2h ago" },
-  { title: "Staff meeting at 2:00 PM", text: "All teachers please join in the conference room to review term progress.", audience: "Teachers Only", when: "5h ago" },
-  { title: "School closed on Friday", text: "The campus will remain closed for maintenance. Classes resume Saturday.", audience: "School-Wide", when: "Yesterday" },
-  { title: "Fee deadline reminder", text: "October fees are due by the 15th. Late fee applies after the deadline.", audience: "Students Only", when: "2d ago" },
-];
+/** Latest notices for the Overview; filled from the Announcements data. */
+export const announcements: { title: string; text: string; audience: Audience; when: string }[] = [];
 
-export const notifications = [
-  { text: `${severeCount} students are 3 or more months overdue on fees`, tone: "danger" as const, when: "10m ago" },
-  { text: "Grade 8 attendance fell below 80% today", tone: "warn" as const, when: "35m ago" },
-  { text: "2 teachers checked in late this morning", tone: "warn" as const, when: "1h ago" },
-];
+export const notifications: { text: string; tone: "danger" | "warn"; when: string }[] = [];
+
+/** Works out every Overview figure from the loaded roster, attendance and fee ledger. */
+export function computePrincipal() {
+  const sc = session.school;
+  const name = sc?.principal_name ?? "";
+  Object.assign(principal, {
+    name,
+    initials: name.split(/\s+/).filter((w) => !/^(dr|mr|mrs|ms|prof)\.?$/i.test(w)).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? "").join(""),
+    email: session.email,
+    school: sc?.name ?? "",
+  });
+  LOW_ATTENDANCE = sc?.class_attendance_below ?? 80;
+
+  const staff = teachers.filter((t) => !t.pending && t.status === "active");
+  const inToday = staff.filter((t) => t.checkIn.state === "present" || t.checkIn.state === "late");
+  kpis.teachers = { total: staff.length, onDuty: inToday.length, trend: 0 };
+  kpis.students = {
+    total: students.length,
+    boys: students.filter((s) => s.gender === "Male").length,
+    girls: students.filter((s) => s.gender === "Female").length,
+    grades: Math.max(0, ...session.classes.map((c) => c.grade)),
+    trend: 0,
+  };
+  const today = students.map((s) => attendanceLogs(s, AS_OF, AS_OF)[0]).filter(Boolean);
+  const presentToday = today.filter((l) => l.status === "present").length;
+  kpis.attendance = { percent: students.length ? Math.round((presentToday / students.length) * 1000) / 10 : 0, present: presentToday, total: students.length, trend: 0 };
+
+  teacherCheckins.present = inToday.filter((t) => t.checkIn.state === "present").length;
+  teacherCheckins.late = inToday.filter((t) => t.checkIn.state === "late").length;
+  teacherCheckins.absent = staff.filter((t) => t.checkIn.state === "absent").length;
+  teacherCheckins.total = staff.length;
+  teacherCheckins.feed = [...inToday]
+    .sort((x, y) => (y.checkIn.time ?? "").localeCompare(x.checkIn.time ?? ""))
+    .slice(0, 5)
+    .map((t) => ({ name: t.name, subject: t.subjects.join(", "), time: clock(t.checkIn.time!), status: t.checkIn.state === "late" ? "Late" : "On time" }));
+
+  classAttendance.splice(0, classAttendance.length);
+  for (const c of session.classes) {
+    const logs = students.filter((s) => gradeNum(s.section) === c.grade).map((s) => attendanceLogs(s, AS_OF, AS_OF)[0]).filter(Boolean);
+    if (logs.length) classAttendance.push({ grade: `Grade ${c.grade}`, percent: Math.round((logs.filter((l) => l.status === "present").length / logs.length) * 100) });
+  }
+
+  const period = { key: CURRENT_PERIOD, label: monthLabel(CURRENT_PERIOD), months: [CURRENT_PERIOD] };
+  const recs = accounts.map((a) => recordFor(a, period));
+  const lateMonths = accounts.map((a) => unpaidMonths(a));
+  overdueCount = lateMonths.filter((m) => m >= 1).length;
+  severeCount = lateMonths.filter((m) => m >= 3).length;
+  const paid = recs.filter((r) => r.status === "paid").length;
+  const overdue = recs.filter((r) => r.overdueDays > 0).length;
+  kpis.fees = { total: recs.length, paid, pending: recs.length - paid - overdue, overdue, trend: 0 };
+  feeOverview.monthTotal = recs.length;
+  feeOverview.monthPaid = paid;
+  feeOverview.aging = lateBuckets.map(({ bucket, match, tone }) => ({ bucket, count: lateMonths.filter(match).length, tone }));
+  feeOverview.topPending = session.classes
+    .map((c) => {
+      const mine = recs.filter((r) => gradeNum(r.account.student.section) === c.grade);
+      return { grade: `Grade ${c.grade}`, unpaid: mine.filter((r) => r.status !== "paid").length, total: mine.length };
+    })
+    .filter((g) => g.unpaid > 0)
+    .sort((x, y) => y.unpaid - x.unpaid)
+    .slice(0, 4);
+
+  const audienceOf = (a: string): Audience => (a === "staff" ? "Teachers Only" : a === "school" ? "School-Wide" : "Students Only");
+  announcements.splice(
+    0,
+    announcements.length,
+    ...readNotices()
+      .filter((n) => n.status === "published" || (n.status === "scheduled" && Date.parse(n.date) <= Date.now()))
+      .sort((x, y) => y.date.localeCompare(x.date))
+      .slice(0, 4)
+      .map((n) => ({ title: n.title, text: plainText(n.body), audience: audienceOf(n.audience), when: formatDate(n.date) })),
+  );
+
+  notifications.splice(0, notifications.length);
+  if (severeCount) notifications.push({ text: `${severeCount} students are 3 or more months overdue on fees`, tone: "danger", when: "Today" });
+  for (const c of classAttendance.filter((x) => x.percent < LOW_ATTENDANCE)) notifications.push({ text: `${c.grade} attendance fell below ${LOW_ATTENDANCE}% today`, tone: "warn", when: "Today" });
+  if (teacherCheckins.late) notifications.push({ text: `${teacherCheckins.late} teacher${teacherCheckins.late > 1 ? "s" : ""} checked in late this morning`, tone: "warn", when: "Today" });
+}
 
 export const aiSuggestions = ["Who delayed fees this month?", "Show attendance summary for Grade 10", "Register a new teacher"];
 

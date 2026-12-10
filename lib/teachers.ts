@@ -1,5 +1,7 @@
-// Teachers Management: types + front-end mock roster.
-// Replace with real API data in the backend phase.
+// Teachers Management: types + the school's teacher roster, loaded from Supabase by <DataGate>.
+
+import { session, todayIso, hhmm } from "./session";
+import { supabase } from "./supabase";
 
 export type TeacherStatus = "active" | "inactive";
 export type CheckIn = { state: "present" | "late" | "absent" | "none"; time?: string };
@@ -22,98 +24,97 @@ export type Teacher = {
   pending?: boolean;
 };
 
-export const subjects = ["Mathematics", "Physics", "Chemistry", "Biology", "English", "Urdu", "Islamiyat", "Pakistan Studies", "Computer Science", "General Science", "Social Studies", "Art", "Physical Education"];
-export const grades = Array.from({ length: 10 }, (_, i) => `Grade ${i + 1}`);
-export const sections = ["A", "B", "C"];
-export const SCHOOL_DOMAIN = "greenfield.edu.pk";
+/** Subjects taught at the school (from onboarding), grades and section letters. Filled by loadTeachers(). */
+export const subjects: string[] = [];
+export const grades: string[] = [];
+export const sections: string[] = [];
 
-type Row = [name: string, subjects: string[], classTeacher: string | null, classes: number[], status: TeacherStatus, checkIn: string, phone: string, joined: string];
-
-// checkIn: "07:42" present, "L08:14" late, "A" absent, "-" inactive
-const rows: Row[] = [
-  ["Ali Raza", ["Mathematics"], "10-A", [9, 10], "active", "07:42", "0300 1234567", "2019-08-01"],
-  ["Hina Javed", ["English"], "9-A", [8, 9, 10], "active", "07:48", "0301 2345678", "2020-03-15"],
-  ["Usman Tariq", ["Physics"], "10-B", [9, 10], "active", "L08:14", "0302 3456789", "2018-08-20"],
-  ["Fatima Noor", ["Urdu"], "8-A", [7, 8], "active", "07:51", "0303 4567890", "2021-01-10"],
-  ["Bilal Khan", ["Computer Science"], null, [6, 7, 8, 9, 10], "active", "L08:21", "0304 5678901", "2022-08-01"],
-  ["Ayesha Siddiqui", ["Chemistry"], "9-B", [9, 10], "active", "07:39", "0305 6789012", "2017-04-03"],
-  ["Hamza Iqbal", ["Biology"], null, [9, 10], "active", "07:55", "0306 7890123", "2023-02-14"],
-  ["Sana Malik", ["General Science"], "6-A", [5, 6], "active", "07:44", "0307 8901234", "2020-08-24"],
-  ["Imran Shah", ["Pakistan Studies", "Social Studies"], "7-A", [6, 7, 8], "active", "07:50", "0308 9012345", "2016-09-01"],
-  ["Zainab Akhtar", ["English"], "5-A", [4, 5], "active", "07:46", "0309 0123456", "2021-08-16"],
-  ["Kamran Ali", ["Mathematics"], "8-B", [7, 8], "active", "07:53", "0310 1122334", "2019-01-07"],
-  ["Mariam Yousaf", ["Islamiyat"], null, [5, 6, 7, 8], "active", "07:58", "0311 2233445", "2022-03-01"],
-  ["Saad Ahmed", ["Physical Education"], null, [3, 4, 5, 6, 7, 8, 9, 10], "active", "07:30", "0312 3344556", "2018-02-19"],
-  ["Rabia Aslam", ["Art"], null, [1, 2, 3, 4, 5], "active", "07:57", "0313 4455667", "2023-08-07"],
-  ["Nadia Hussain", ["English", "Urdu"], "1-A", [1], "active", "07:41", "0314 5566778", "2015-08-10"],
-  ["Farah Naz", ["Mathematics", "General Science"], "2-A", [2], "active", "07:47", "0315 6677889", "2019-08-12"],
-  ["Sobia Rehman", ["English", "Social Studies"], "3-A", [3], "active", "07:52", "0316 7788990", "2020-01-20"],
-  ["Tahir Mehmood", ["Mathematics"], "4-A", [3, 4], "active", "07:43", "0317 8899001", "2017-08-28"],
-  ["Asma Jamil", ["Urdu", "Islamiyat"], "1-B", [1, 2], "active", "07:49", "0318 9900112", "2022-01-03"],
-  ["Waqas Hassan", ["Physics", "Mathematics"], null, [8, 9], "active", "07:53", "0319 0011223", "2021-09-06"],
-  ["Mehwish Tariq", ["Chemistry", "General Science"], "7-B", [6, 7], "active", "07:46", "0320 1212121", "2020-10-12"],
-  ["Junaid Akram", ["Computer Science"], null, [3, 4, 5], "active", "07:45", "0321 2323232", "2023-01-09"],
-  ["Sadia Parveen", ["English"], "6-B", [6, 7], "active", "07:40", "0322 3434343", "2018-08-06"],
-  ["Adeel Butt", ["Social Studies", "Pakistan Studies"], "5-B", [5, 9, 10], "active", "07:54", "0323 4545454", "2019-04-22"],
-  ["Uzma Khalid", ["Biology", "General Science"], "4-B", [4, 8], "active", "07:56", "0324 5656565", "2016-08-15"],
-  ["Shahid Nawaz", ["Urdu"], "10-C", [9, 10], "active", "07:38", "0325 6767676", "2014-08-18"],
-  ["Lubna Riaz", ["Mathematics"], "3-B", [2, 3], "active", "07:59", "0326 7878787", "2022-08-22"],
-  ["Faisal Qureshi", ["Islamiyat"], null, [9, 10], "active", "07:50", "0327 8989898", "2021-02-01"],
-  ["Hira Mansoor", ["English"], "2-B", [1, 2], "active", "07:44", "0328 9090909", "2023-03-13"],
-  ["Naveed Anjum", ["Chemistry"], null, [8, 9, 10], "active", "07:47", "0329 1010101", "2017-01-16"],
-  ["Rizwan Saeed", ["Physics"], null, [9], "inactive", "-", "0330 2020202", "2015-03-02"],
-  ["Samina Gul", ["Art"], null, [6, 7], "inactive", "-", "0331 3030303", "2018-11-05"],
-];
-
-function toCheckIn(code: string, status: TeacherStatus): CheckIn {
-  if (status === "inactive") return { state: "none" };
-  if (code === "-") return { state: "none" };
-  if (code === "A") return { state: "absent" };
-  if (code.startsWith("L")) return { state: "late", time: code.slice(1) };
-  return { state: "present", time: code };
-}
-
+/** No suggested email: schools use their own addresses. */
 export function emailFor(name: string) {
-  return `${name.toLowerCase().replace(/[^a-z\s]/g, "").trim().replace(/\s+/g, ".")}@${SCHOOL_DOMAIN}`;
+  void name;
+  return "";
 }
 
-export const teachers: Teacher[] = rows.map(([name, subs, ct, classes, status, ci, phone, joined], i) => ({
-  id: `t${i + 1}`,
-  name,
-  empId: `TCH-${1001 + i}`,
-  email: emailFor(name),
-  phone: `+92 ${phone.slice(1)}`,
-  classTeacher: ct,
-  classes: classes.map((g) => `Grade ${g}`),
-  subjects: subs,
-  status,
-  checkIn: toCheckIn(ci, status),
-  joined,
-}));
+export const teachers: Teacher[] = [];
 
-// Teachers who accepted an invite link but have no classes or subjects assigned yet.
-const invited: [name: string, phone: string, joined: string][] = [
-  ["Hira Mansoor", "+92 321 7788990", "2026-10-12"],
-  ["Usman Ghani", "", "2026-10-14"],
-  ["Sana Iqbal", "+92 333 2211445", "2026-10-15"],
-];
+export type TeacherRow = {
+  id: string;
+  auth_user: string | null;
+  name: string;
+  emp_id: string;
+  email: string;
+  phone: string | null;
+  class_teacher_section: string | null;
+  classes: number[];
+  subjects: string[];
+  status: TeacherStatus;
+  pending: boolean;
+  joined: string;
+};
+export const TEACHER_COLUMNS = "id, auth_user, name, emp_id, email, phone, class_teacher_section, classes, subjects, status, pending, joined";
 
-teachers.push(
-  ...invited.map(([name, phone, joined], i): Teacher => ({
-    id: `t-inv${i + 1}`,
-    name,
-    empId: `TCH-${1001 + rows.length + i}`,
-    email: emailFor(name),
-    phone,
-    classTeacher: null,
-    classes: [],
-    subjects: [],
-    status: "active",
-    checkIn: { state: "none" },
-    joined,
-    pending: true,
-  })),
-);
+/** Today's check-in rows, by teacher id. */
+const todayCheckIns = new Map<string, string | null>();
+
+/** Teachers are late after the school start time. */
+export function checkInOf(r: Pick<TeacherRow, "id" | "status" | "pending">): CheckIn {
+  if (r.status === "inactive" || r.pending) return { state: "none" };
+  if (!todayCheckIns.has(r.id)) return { state: isWorkday(todayIso()) ? "absent" : "none" };
+  const t = hhmm(todayCheckIns.get(r.id));
+  if (!t) return { state: "absent" };
+  return { state: t > hhmm(session.school?.start_time) ? "late" : "present", time: t };
+}
+
+/** Working day for the school: one of its school days and not inside a holiday. */
+export function isWorkday(iso: string) {
+  const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(`${iso}T00:00:00Z`).getUTCDay()];
+  if (!(session.school?.school_days ?? []).includes(day)) return false;
+  return !session.holidays.some((h) => h.start_date <= iso && iso <= h.end_date);
+}
+
+export const toTeacher = (r: TeacherRow): Teacher => ({
+  id: r.id,
+  name: r.name,
+  empId: r.emp_id,
+  email: r.email,
+  phone: r.phone ?? "",
+  classTeacher: r.class_teacher_section,
+  classes: [...r.classes].sort((a, b) => a - b).map((g) => `Grade ${g}`),
+  subjects: r.subjects,
+  status: r.status,
+  checkIn: checkInOf(r),
+  joined: r.joined,
+  ...(r.pending && { pending: true }),
+});
+
+/** Teacher fields as stored. */
+export const teacherRow = (t: Teacher) => ({
+  name: t.name.trim(),
+  emp_id: t.empId,
+  email: t.email.trim().toLowerCase(),
+  phone: t.phone || null,
+  class_teacher_section: t.classTeacher,
+  class_teacher_of: t.classTeacher ? (session.classes.find((c) => c.grade === parseInt(t.classTeacher!))?.id ?? null) : null,
+  classes: t.classes.map((g) => Number(g.replace("Grade ", ""))),
+  subjects: t.subjects,
+  status: t.status,
+  pending: !!t.pending,
+});
+
+/** Loads the roster and today's check-ins into `teachers`. */
+export async function loadTeachers() {
+  const cls = session.classes;
+  grades.splice(0, grades.length, ...cls.map((c) => `Grade ${c.grade}`));
+  subjects.splice(0, subjects.length, ...[...new Set(cls.flatMap((c) => c.subjects))].sort());
+  sections.splice(0, sections.length, ...[...new Set(cls.flatMap((c) => c.sections.map((x) => x.split("-")[1] ?? x)))].sort());
+  const [{ data: rows }, { data: today }] = await Promise.all([
+    supabase.from("teachers").select(TEACHER_COLUMNS).order("name"),
+    supabase.from("teacher_attendance").select("teacher, check_in").eq("date", todayIso()),
+  ]);
+  todayCheckIns.clear();
+  for (const r of today ?? []) todayCheckIns.set(r.teacher, r.check_in);
+  teachers.splice(0, teachers.length, ...((rows ?? []) as TeacherRow[]).map(toTeacher));
+}
 
 const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "2026-10-14" to "14 Oct 2026". */
@@ -149,7 +150,7 @@ export const periods = ["08:00", "08:45", "09:30", "10:30", "11:15", "12:00"];
 /** Deterministic weekly timetable from a teacher's subjects and classes (mock until the timetable module exists). */
 export function weeklySchedule(t: Teacher): (null | { subject: string; cls: string })[][] {
   const cls = t.classTeacher ? [t.classTeacher, ...t.classes.map((g) => `${g.replace("Grade ", "")}-A`).filter((c) => c !== t.classTeacher)] : t.classes.map((g) => `${g.replace("Grade ", "")}-A`);
-  const seed = Number(t.id.slice(1));
+  const seed = [...t.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
   return days.map((_, d) =>
     periods.map((_, p) => {
       if ((p + d + seed) % 4 === 3 || !cls.length) return null; // free period

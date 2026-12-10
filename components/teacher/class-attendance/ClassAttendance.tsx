@@ -4,7 +4,8 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { Toast, type ToastData } from "@/components/dashboard/controls";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { allPresent, mySections, nextSchoolDay, pastRegister, pastSubmitTime, rosterOf, type Marks } from "@/lib/classAttendance";
+import { NoClasses } from "@/components/teacher/NoClasses";
+import { allPresent, mySections, nextSchoolDay, pastRegister, pastSubmitTime, rosterOf, submitRegister, type Marks } from "@/lib/classAttendance";
 import { isSchoolDay, type DayStatus } from "@/lib/students";
 import ContextBar from "./ContextBar";
 import HistoryView from "./HistoryView";
@@ -43,6 +44,7 @@ export default function ClassAttendance() {
       </main>
     );
   }
+  if (!mySections.length) return <NoClasses />;
   return <Board todayIso={todayIso} />;
 }
 
@@ -64,9 +66,9 @@ function Board({ todayIso }: { todayIso: string }) {
   const roster = useMemo(() => rosterOf(section), [section]);
   const key = `${section}|${date}`;
   const schoolDay = isSchoolDay(date);
-  // Past days were submitted already; today starts open with everyone Present.
-  const reg: Register =
-    registers[key] ?? (date < todayIso ? { marks: pastRegister(roster, date), state: "submitted", savedAt: pastSubmitTime(date) } : { marks: allPresent(roster), state: "open" });
+  // A day already submitted opens locked; any other day starts open with everyone Present.
+  const stored = useMemo(() => pastRegister(roster, date), [roster, date]);
+  const reg: Register = registers[key] ?? (stored ? { marks: stored, state: "submitted", savedAt: pastSubmitTime(roster, date) } : { marks: allPresent(roster), state: "open" });
   const locked = reg.state === "submitted";
 
   const tally = { total: roster.length, present: 0, absent: 0, leave: 0 };
@@ -103,10 +105,10 @@ function Board({ todayIso }: { todayIso: string }) {
     (d: string): Marks | null => {
       const r = registers[`${section}|${d}`];
       if (r?.state === "submitted") return r.marks;
-      // A past day under correction keeps showing its stored register until resubmitted.
-      return d < todayIso ? pastRegister(roster, d) : null;
+      // A day under correction keeps showing its stored register until resubmitted.
+      return pastRegister(roster, d);
     },
-    [registers, section, roster, todayIso],
+    [registers, section, roster],
   );
 
   const tabs = [
@@ -215,7 +217,14 @@ function Board({ todayIso }: { todayIso: string }) {
           absent={absent}
           leave={leave}
           onClose={() => setConfirming(false)}
-          onConfirm={() => {
+          onConfirm={async () => {
+            try {
+              await submitRegister(date, reg.marks);
+            } catch {
+              setConfirming(false);
+              setToast({ text: "Could not submit the register. Please try again." });
+              return;
+            }
             save({ state: "submitted", savedAt: nowHm() });
             setConfirming(false);
             setToast({ text: `Class ${sectionName} attendance submitted. Principal dashboard and parents notified.` });

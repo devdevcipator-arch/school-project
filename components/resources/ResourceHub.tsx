@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Select, Toast, fieldClass, ghostBtn, ghostSm, type ToastData } from "@/components/dashboard/controls";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
@@ -9,7 +9,13 @@ import {
   categoryMeta,
   formatSize,
   pathOf,
-  seedLibrary,
+  createFolder,
+  deleteFolders,
+  deleteResource,
+  loadLibrary,
+  updateFolder,
+  updateResource,
+  uploadResource,
   subtree,
   typeFilters,
   type Folder,
@@ -17,6 +23,9 @@ import {
   type Role,
   type TypeFilter,
 } from "@/lib/resources";
+import { student } from "@/lib/student";
+import { teacher } from "@/lib/teacher";
+import { afterUndoWindow } from "@/lib/undo";
 import { DeleteDialog, EditDrawer, FolderDialog, PreviewDrawer, downloadResource, type FolderDraft } from "./modals";
 import { FileThumb, FolderGlyph, KebabMenu, icons } from "./parts";
 import UploadDrawer from "./UploadDrawer";
@@ -39,20 +48,41 @@ const clientNow = () => Math.floor(Date.now() / 60_000) * 60_000;
  * Universal library. Everyone can browse, preview and download; only teachers and admins
  * see upload, folder and edit/delete controls (`role`). The backend must enforce the same rule.
  */
-export default function ResourceHub({ role, user, allowStudentPreview = false }: { role: Role; user: string; allowStudentPreview?: boolean }) {
+export default function ResourceHub({ role, allowStudentPreview = false }: { role: Role; allowStudentPreview?: boolean }) {
   const now = useSyncExternalStore(noop, clientNow, () => 0);
-  if (!now) {
+  const [lib, setLib] = useState<Library | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    loadLibrary()
+      .then((l) => live && setLib(l))
+      .catch(() => live && setFailed(true));
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (failed) {
+    return (
+      <main className="mx-auto max-w-[1500px] px-[clamp(16px,3vw,36px)] py-6 lg:py-8">
+        <p className="rounded-[20px] border border-danger/30 bg-white p-6 text-center font-semibold text-danger">Could not load the library. Please refresh the page.</p>
+      </main>
+    );
+  }
+  if (!now || !lib) {
     return (
       <main className="mx-auto max-w-[1500px] px-[clamp(16px,3vw,36px)] py-6 lg:py-8">
         <div className="h-[220px] animate-pulse rounded-[20px] bg-ink/8" />
       </main>
     );
   }
-  return <Library now={now} role={role} user={user} allowStudentPreview={allowStudentPreview} />;
+  const user = role === "teacher" ? teacher.name : student.name;
+  return <LibraryView initial={lib} now={now} role={role} user={user} allowStudentPreview={allowStudentPreview} />;
 }
 
-function Library({ now, role: realRole, user, allowStudentPreview }: { now: number; role: Role; user: string; allowStudentPreview: boolean }) {
-  const [lib, setLib] = useState(() => seedLibrary(now));
+type Library = { folders: Folder[]; files: Resource[] };
+
+function LibraryView({ initial, now, role: realRole, user, allowStudentPreview }: { initial: Library; now: number; role: Role; user: string; allowStudentPreview: boolean }) {
+  const [lib, setLib] = useState<Library>(initial);
   const [asStudent, setAsStudent] = useState(false);
   const role: Role = realRole === "teacher" && asStudent ? "student" : realRole;
   const canManage = role === "teacher";
@@ -66,6 +96,7 @@ function Library({ now, role: realRole, user, allowStudentPreview }: { now: numb
   const [modal, setModal] = useState<Modal>(null);
   const [toast, setToast] = useState<ToastData | null>(null);
   const clearToast = useCallback(() => setToast(null), []);
+  const fail = (what: string) => setToast({ text: `Could not ${what}. Please try again.` });
   const close = () => setModal(null);
 
   const { folders, files } = lib;
@@ -117,14 +148,24 @@ function Library({ now, role: realRole, user, allowStudentPreview }: { now: numb
 
   /* ---------- Teacher-only mutations ---------- */
 
-  const saveFolder = (draft: FolderDraft, existing?: Folder) => {
-    const iso = new Date(now).toISOString();
+  const saveFolder = async (draft: FolderDraft, existing?: Folder) => {
     if (existing) {
-      setLib((l) => ({ ...l, folders: l.folders.map((f) => (f.id === existing.id ? { ...f, ...draft, updated: iso } : f)) }));
+      let saved: Folder;
+      try {
+        saved = await updateFolder({ ...existing, ...draft });
+      } catch {
+        return fail("save the folder");
+      }
+      setLib((l) => ({ ...l, folders: l.folders.map((f) => (f.id === existing.id ? saved : f)) }));
       setToast({ text: `Folder "${draft.name}" updated.` });
     } else {
       const parent = folders.find((f) => f.id === folderId);
-      const f: Folder = { id: `f-${draft.name.toLowerCase().replace(/\W+/g, "-")}-${folders.length}`, name: draft.name, parentId: folderId, grade: draft.grade ?? parent?.grade ?? null, subject: draft.subject ?? parent?.subject ?? null, updated: iso };
+      let f: Folder;
+      try {
+        f = await createFolder({ name: draft.name, parentId: folderId, grade: draft.grade ?? parent?.grade ?? null, subject: draft.subject ?? parent?.subject ?? null });
+      } catch {
+        return fail("create the folder");
+      }
       setLib((l) => ({ ...l, folders: [...l.folders, f] }));
       setToast({ text: `Folder "${f.name}" created.`, action: { label: "Open", run: () => (open(f.id), setToast(null)) } });
     }
@@ -134,17 +175,26 @@ function Library({ now, role: realRole, user, allowStudentPreview }: { now: numb
   const deleteFolder = (folder: Folder) => {
     const ids = subtree(folders, folder.id);
     const prev = lib;
+    const gone = lib.files.filter((f) => ids.has(f.folderId));
     setLib((l) => ({ folders: l.folders.filter((f) => !ids.has(f.id)), files: l.files.filter((f) => !ids.has(f.folderId)) }));
     if (folderId && ids.has(folderId)) open(folder.parentId);
     close();
-    setToast({ text: `Folder "${folder.name}" deleted.`, action: { label: "Undo", run: () => (setLib(prev), setToast(null)) } });
+    const cancel = afterUndoWindow(
+      () => deleteFolders([...ids], gone),
+      () => (setLib(prev), fail("delete the folder")),
+    );
+    setToast({ text: `Folder "${folder.name}" deleted.`, action: { label: "Undo", run: () => (cancel(), setLib(prev), setToast(null)) } });
   };
 
   const deleteFile = (file: Resource) => {
     const prev = lib;
     setLib((l) => ({ ...l, files: l.files.filter((f) => f.id !== file.id) }));
     close();
-    setToast({ text: `"${file.title}" deleted. Students no longer have access.`, action: { label: "Undo", run: () => (setLib(prev), setToast(null)) } });
+    const cancel = afterUndoWindow(
+      () => deleteResource(file),
+      () => (setLib(prev), fail("delete the file")),
+    );
+    setToast({ text: `"${file.title}" deleted. Students no longer have access.`, action: { label: "Undo", run: () => (cancel(), setLib(prev), setToast(null)) } });
   };
 
   const fileActions = (f: Resource, compact = false) => (
@@ -466,7 +516,13 @@ function Library({ now, role: realRole, user, allowStudentPreview }: { now: numb
           uploader={user}
           now={now}
           onClose={close}
-          onUpload={(added) => {
+          onUpload={async (picked) => {
+            let added: Resource[];
+            try {
+              added = await Promise.all(picked.map(uploadResource));
+            } catch {
+              return fail("upload the files");
+            }
             setLib((l) => ({ ...l, files: [...added, ...l.files] }));
             setToast({ text: `${added.length} file${added.length === 1 ? "" : "s"} uploaded and now visible to students.` });
           }}
@@ -495,8 +551,14 @@ function Library({ now, role: realRole, user, allowStudentPreview }: { now: numb
           r={modal.file}
           folders={folders}
           onClose={close}
-          onSave={(r) => {
-            setLib((l) => ({ ...l, files: l.files.map((f) => (f.id === r.id ? r : f)) }));
+          onSave={async (draft) => {
+            let r: Resource;
+            try {
+              r = await updateResource(draft, modal.file);
+            } catch {
+              return fail("save the changes");
+            }
+            setLib((l) => ({ ...l, files: l.files.map((f) => (f.id === r.id ? { ...r, uploadedBy: f.uploadedBy } : f)) }));
             setToast({ text: `"${r.title}" updated.` });
           }}
         />

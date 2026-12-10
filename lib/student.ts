@@ -1,7 +1,10 @@
-// Student portal: navigation, page titles and the structural blueprint of each page.
-// Page content is filled in page by page; replace mock objects with API data in the backend phase.
+// Student portal: navigation, page titles, and the signed-in student's own data (loaded from Supabase).
 
 import { rosterOf } from "./classAttendance";
+import { session } from "./session";
+import { AS_OF, attendanceLogs, students, TERM_LABEL, TERM_START, type Student } from "./students";
+import { supabase } from "./supabase";
+import { teachers } from "./teachers";
 
 export const studentNav = [
   { href: "/student", label: "Overview", icon: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z" },
@@ -57,30 +60,21 @@ export const studentTitles: Record<string, { eyebrow: string; title: string; des
   },
 };
 
-/** The roster record behind this portal: the same student the class teacher sees in Grade 10-A. */
-export const STUDENT_SECTION = "10-A";
-export const classRoster = rosterOf(STUDENT_SECTION);
-export const studentRecord = classRoster.find((s) => s.name === "Ayesha Iqbal") ?? classRoster[0];
+/** The signed-in student's roster record, and their class roster. Filled by loadStudentPortal(). */
+export let STUDENT_SECTION = "";
+export const classRoster: Student[] = [];
+export const studentRecord: Student = { id: "", name: "", gender: "Male", section: "", rollNo: 0, regId: "", guardian: "", guardianRelation: "Father", phone: "", email: "", dob: "", address: "", enrolled: "", today: "present", termRate: 0, term: { present: 0, absent: 0, leave: 0 }, seed: 0 };
 
 export const student = {
-  name: studentRecord.name,
-  firstName: studentRecord.name.split(" ")[0],
-  initials: studentRecord.name
-    .split(" ")
-    .map((w) => w[0])
-    .join(""),
-  classLabel: "Grade 10 - Section A",
-  roll: `Roll ${String(studentRecord.rollNo).padStart(2, "0")}`,
-  session: "Session 2026-27",
+  name: "",
+  firstName: "",
+  initials: "",
+  classLabel: "",
+  roll: "",
+  session: "",
 };
 
-export const studentNotifications = [
-  { text: "Algebra Mid-Term Quiz closes in 2 hours", tone: "warn" as const, when: "10m ago" },
-  { text: "Your Mid-Term Review report card is available", tone: "warn" as const, when: "12 Sep" },
-  { text: "School closed on Friday for a public holiday", tone: "danger" as const, when: "1d ago" },
-];
-
-// ---------- Overview ("My Day") ----------
+export const studentNotifications: { text: string; tone: "warn" | "danger"; when: string }[] = [];
 
 // ---------- Attendance ----------
 
@@ -88,21 +82,8 @@ export const studentNotifications = [
 export type DayStatus = "P" | "A" | "L" | "H";
 export type AttendanceDay = { date: string; status: DayStatus; note?: string };
 
-/** Term runs Monday to Friday from the start date up to the "as of" date (mock today). */
-export const attendanceTerm = { name: "Term 1", start: "2026-08-03", asOf: "2026-10-22" };
-
-const holidays: Record<string, string> = {
-  "2026-08-14": "Independence Day",
-  "2026-08-26": "Eid Milad-un-Nabi",
-};
-
-const missedDays: Record<string, { status: "A" | "L"; note: string }> = {
-  "2026-08-20": { status: "A", note: "Fever" },
-  "2026-09-15": { status: "A", note: "Medical appointment" },
-  "2026-09-24": { status: "L", note: "Family wedding" },
-  "2026-09-25": { status: "L", note: "Family wedding" },
-  "2026-10-06": { status: "A", note: "Not reported" },
-};
+/** This academic year, up to today. */
+export const attendanceTerm = { name: "", start: "", asOf: "" };
 
 const DAY_MS = 86_400_000;
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
@@ -111,32 +92,13 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 /** "6 Oct": fixed 3-letter months so labels never vary by locale. */
 export const shortDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]}`;
 
-/** Every school day (Mon to Fri) of the term so far, oldest first. */
-export const attendanceLog: AttendanceDay[] = (() => {
-  const days: AttendanceDay[] = [];
-  for (let t = utcMs(attendanceTerm.start); t <= utcMs(attendanceTerm.asOf); t += DAY_MS) {
-    const weekday = new Date(t).getUTCDay();
-    if (weekday === 0 || weekday === 6) continue;
-    const date = isoDay(t);
-    if (holidays[date]) days.push({ date, status: "H", note: holidays[date] });
-    else if (missedDays[date]) days.push({ date, ...missedDays[date] });
-    else days.push({ date, status: "P" });
-  }
-  return days;
-})();
+/** Every marked school day and holiday of the year so far, oldest first. */
+export const attendanceLog: AttendanceDay[] = [];
 
 const count = (days: AttendanceDay[], s: DayStatus) => days.filter((d) => d.status === s).length;
 
-/** Term totals; the streak counts present days back from today, skipping holidays. */
-export const studentAttendance = (() => {
-  let streak = 0;
-  for (const d of [...attendanceLog].reverse()) {
-    if (d.status === "H") continue;
-    if (d.status !== "P") break;
-    streak++;
-  }
-  return { present: count(attendanceLog, "P"), absent: count(attendanceLog, "A"), leave: count(attendanceLog, "L"), streak };
-})();
+/** Year totals; the streak counts present days back from today, skipping holidays. */
+export const studentAttendance = { present: 0, absent: 0, leave: 0, streak: 0 };
 
 export type AttendanceGroup = { key: string; label: string; present: number; absent: number; leave: number; holidays: number; days: AttendanceDay[] };
 
@@ -155,10 +117,7 @@ function groupBy(keyOf: (d: AttendanceDay) => string, labelOf: (key: string) => 
 }
 
 /** Month groups keyed "YYYY-MM". */
-export const attendanceByMonth = groupBy(
-  (d) => d.date.slice(0, 7),
-  (key) => new Date(utcMs(`${key}-01`)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }),
-);
+export const attendanceByMonth: AttendanceGroup[] = [];
 
 // ---------- Assessments (view-only reminders) ----------
 
@@ -177,29 +136,99 @@ export type Assessment = {
   details: string;
 };
 
-/** Mock "today" shared by attendance and assessments. */
-export const schoolToday = attendanceTerm.asOf;
+/** Today, shared by attendance and assessments. */
+export const schoolToday = AS_OF;
 
-export const studentAssessments: Assessment[] = [
-  { id: "AS-118", title: "Algebra Mid-Term Quiz", subject: "Mathematics", kind: "Quiz", teacher: "Mr. Ali Raza", assigned: "2026-10-19", due: "2026-10-22", details: "Chapters 3 to 5: linear equations and inequalities. 20 questions, 30 minutes." },
-  { id: "AS-121", title: "Python Loops Practice", subject: "Computer Science", kind: "Homework", teacher: "Ms. Ayesha Malik", assigned: "2026-10-22", due: "2026-10-22", details: "Exercises 1 to 6 from the lab sheet. Bring the printed output to class." },
-  { id: "AS-119", title: "Photosynthesis Check", subject: "Biology", kind: "Quiz", teacher: "Dr. Farah Naz", assigned: "2026-10-21", due: "2026-10-23", details: "Short quiz on light and dark reactions. Revise the diagram on page 64." },
-  { id: "AS-114", title: "Essay: My Hometown", subject: "English", kind: "Homework", teacher: "Mrs. Hina Shah", assigned: "2026-10-16", due: "2026-10-26", extendedFrom: "2026-10-21", details: "350 to 400 words, handwritten. Use at least five new vocabulary words." },
-  { id: "AS-117", title: "Chemical Bonding Worksheet", subject: "Chemistry", kind: "Homework", teacher: "Mr. Bilal Ahmed", assigned: "2026-10-20", due: "2026-10-26", details: "Complete both sides. Show electron dot diagrams for every question." },
-  { id: "AS-120", title: "Urdu Poem Recitation", subject: "Urdu", kind: "Homework", teacher: "Mr. Kamran Raza", assigned: "2026-10-21", due: "2026-10-27", details: "Learn the first four stanzas of the assigned poem for recitation in class." },
-  { id: "AS-116", title: "Physics Unit Test 3", subject: "Physics", kind: "Test", teacher: "Ms. Sana Iqbal", assigned: "2026-10-15", due: "2026-10-28", details: "Covers motion and forces. Calculators allowed. Held in the Physics Lab." },
-  { id: "AS-122", title: "Grammar Quiz: Tenses", subject: "English", kind: "Quiz", teacher: "Mrs. Hina Shah", assigned: "2026-10-22", due: "2026-10-29", extendedFrom: "2026-10-23", details: "Present, past and future perfect tenses. 15 questions." },
-  { id: "AS-115", title: "Trigonometry Homework", subject: "Mathematics", kind: "Homework", teacher: "Mr. Ali Raza", assigned: "2026-10-14", due: "2026-10-19", details: "Exercise 6.2, questions 1 to 12." },
-  { id: "AS-112", title: "Physics Unit Test 2", subject: "Physics", kind: "Test", teacher: "Ms. Sana Iqbal", assigned: "2026-10-05", due: "2026-10-16", details: "Covered work, energy and power." },
-  { id: "AS-110", title: "Cell Structure Quiz", subject: "Biology", kind: "Quiz", teacher: "Dr. Farah Naz", assigned: "2026-10-12", due: "2026-10-14", details: "Plant and animal cell organelles." },
-];
+export const studentAssessments: Assessment[] = [];
+
+export type AssessmentRow = { id: string; teacher: string; class: string; section: string; subject: string; kind: AssessmentKind; title: string; details: string; assigned: string; due: string; extended_from: string | null };
+export const ASSESSMENT_COLUMNS = "id, teacher, class, section, subject, kind, title, details, assigned, due, extended_from";
+
+/** A stored assessment as the boards show it ("Mr. Ali Raza" style teacher names are stored names). */
+export const toAssessment = (r: AssessmentRow): Assessment => ({
+  id: r.id,
+  title: r.title,
+  subject: r.subject,
+  kind: r.kind,
+  teacher: teachers.find((t) => t.id === r.teacher)?.name ?? "",
+  assigned: r.assigned,
+  due: r.due,
+  ...(r.extended_from && { extendedFrom: r.extended_from }),
+  details: r.details,
+});
 
 export type PendingState = "Closes today" | "Open";
 
 /** Work still open today, used by the Overview counters. */
-export const pendingWork: (Assessment & { state: PendingState })[] = studentAssessments
-  .filter((a) => a.due >= schoolToday)
-  .map((a) => ({ ...a, state: a.due === schoolToday ? "Closes today" : "Open" }));
+export const pendingWork: (Assessment & { state: PendingState })[] = [];
+
+/** Fills everything above for the signed-in student. */
+export async function loadStudentPortal() {
+  const me = students.find((x) => x.id === session.personId);
+  if (!me) return;
+  Object.assign(studentRecord, me);
+  STUDENT_SECTION = me.section;
+  classRoster.splice(0, classRoster.length, ...rosterOf(me.section));
+  const [g, sec] = me.section.split("-");
+  Object.assign(student, {
+    name: me.name,
+    firstName: me.name.split(" ")[0],
+    initials: me.name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? "")
+      .join(""),
+    classLabel: `Grade ${g} - Section ${sec ?? ""}`,
+    roll: `Roll ${String(me.rollNo).padStart(2, "0")}`,
+    session: `Session ${TERM_LABEL.replace("Academic year ", "")}`,
+  });
+
+  // Attendance: marked days plus holidays, this academic year.
+  Object.assign(attendanceTerm, { name: TERM_LABEL, start: TERM_START, asOf: AS_OF });
+  const logs = new Map(attendanceLogs(me, TERM_START).map((l) => [l.date, l]));
+  const days: AttendanceDay[] = [];
+  for (let t = utcMs(TERM_START); t <= utcMs(AS_OF); t += DAY_MS) {
+    const date = isoDay(t);
+    const hol = session.holidays.find((h) => h.start_date <= date && date <= h.end_date);
+    const log = logs.get(date);
+    if (log) days.push({ date, status: log.status === "present" ? "P" : log.status === "absent" ? "A" : "L", ...(log.remark && { note: log.remark }) });
+    else if (hol && (session.school?.school_days ?? []).includes(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(t).getUTCDay()])) days.push({ date, status: "H", note: hol.name });
+  }
+  attendanceLog.splice(0, attendanceLog.length, ...days);
+  let streak = 0;
+  for (const d of [...attendanceLog].reverse()) {
+    if (d.status === "H") continue;
+    if (d.status !== "P") break;
+    streak++;
+  }
+  Object.assign(studentAttendance, { present: count(attendanceLog, "P"), absent: count(attendanceLog, "A"), leave: count(attendanceLog, "L"), streak });
+  attendanceByMonth.splice(
+    0,
+    attendanceByMonth.length,
+    ...groupBy(
+      (d) => d.date.slice(0, 7),
+      (key) => new Date(utcMs(`${key}-01`)).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }),
+    ),
+  );
+
+  // Assessments for the student's class and section.
+  const { data } = await supabase.from("assessments").select(ASSESSMENT_COLUMNS).order("due", { ascending: false });
+  studentAssessments.splice(0, studentAssessments.length, ...((data ?? []) as AssessmentRow[]).map(toAssessment));
+  pendingWork.splice(
+    0,
+    pendingWork.length,
+    ...studentAssessments.filter((a) => a.due >= schoolToday).map((a) => ({ ...a, state: (a.due === schoolToday ? "Closes today" : "Open") as PendingState })),
+  );
+
+  // Bell: work closing today (recent progress reports are added by the loader).
+  studentNotifications.splice(
+    0,
+    studentNotifications.length,
+    ...pendingWork.filter((w) => w.state === "Closes today").map((w) => ({ text: `${w.title} closes today`, tone: "warn" as const, when: "Today" })),
+  );
+}
+
+
 
 export const latestResult = {
   title: "Physics Unit Test 2",

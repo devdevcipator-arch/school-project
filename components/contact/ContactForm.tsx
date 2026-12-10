@@ -3,6 +3,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Icon, iconPaths } from "@/components/ui/Icon";
 import { buttonClass } from "@/components/ui/Button";
+import { supabase } from "@/lib/supabase";
 
 const roles = ["Principal", "Administrator", "Trustee", "School Owner", "Other"];
 
@@ -58,6 +59,7 @@ export default function ContactForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [touched, setTouched] = useState(false);
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+  const [sendError, setSendError] = useState(false);
 
   const update = (key: keyof Fields) => (e: { target: { value: string } }) => {
     const next = { ...fields, [key]: e.target.value };
@@ -87,8 +89,20 @@ export default function ContactForm() {
       return;
     }
     setStatus("sending");
-    // Front-end phase: simulate the request. Replace with the real API call in the backend phase.
-    await new Promise((r) => setTimeout(r, 1400));
+    setSendError(false);
+    const { error } = await supabase.from("contact_messages").insert({
+      school: fields.school.trim(),
+      name: fields.name.trim(),
+      role: fields.role,
+      email: fields.email.trim(),
+      phone: fields.phone.trim(),
+      message: fields.message.trim(),
+    });
+    if (error) {
+      setSendError(true);
+      setStatus("idle");
+      return;
+    }
     setStatus("sent");
   };
 
@@ -170,7 +184,12 @@ export default function ContactForm() {
         />
       </Field>
 
-      <div data-reveal className="flex justify-end">
+      <div data-reveal className="flex flex-wrap items-center justify-end gap-3">
+        {sendError && (
+          <p role="alert" className="text-[.85rem] font-semibold text-danger">
+            Your message could not be sent. Please try again.
+          </p>
+        )}
         <button
           type="submit"
           disabled={status === "sending"}

@@ -1,7 +1,12 @@
-// Teacher portal: navigation + front-end mock data.
-// Replace the mock objects with real API data in the backend phase.
+// Teacher portal: navigation, titles, and the signed-in teacher's identity and overview (loaded from Supabase).
 
 import type { Tone } from "@/components/dashboard/ui";
+import { mySections, rosterOf } from "./classAttendance";
+import { me } from "./myAttendance";
+import { todayIso } from "./session";
+import { attendanceLogs, TERM_START } from "./students";
+import { supabase } from "./supabase";
+import { isWorkday } from "./teachers";
 
 export const teacherNav = [
   { href: "/teacher", label: "Overview", icon: "M4 4h7v7H4z M13 4h7v4h-7z M13 10h7v10h-7z M4 13h7v7H4z" },
@@ -75,37 +80,40 @@ export const teacherTitles: Record<string, { eyebrow: string; title: string; des
   },
 };
 
+/** The signed-in teacher; filled by loadTeacherIdentity() before the portal renders. */
 export const teacher = {
-  name: "Ali Raza",
-  firstName: "Ali",
-  initials: "AR",
+  name: "",
+  firstName: "",
+  initials: "",
   role: "Class Teacher",
-  session: "Session 2026-27",
+  session: "",
 };
 
+/** Fills `teacher` from the signed-in teacher's own record. */
+export function loadTeacherIdentity(me: { name: string; classTeacher: string | null }, sessionLabel: string) {
+  Object.assign(teacher, {
+    name: me.name,
+    firstName: me.name.split(" ")[0],
+    initials: me.name
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((w) => w[0]?.toUpperCase() ?? "")
+      .join(""),
+    role: me.classTeacher ? "Class Teacher" : "Subject Teacher",
+    session: `Session ${sessionLabel}`,
+  });
+}
+
+/** Today for the signed-in teacher. Classes remaining needs a timetable, which the platform does not store. */
 export const teacherToday = {
-  checkIn: "07:50 AM",
-  classesRemaining: 3,
-  classesTotal: 6,
+  checkIn: "",
+  classesRemaining: 0,
+  classesTotal: 0,
 };
 
-export const teacherNotifications = [
-  { text: "Grade 10 - Section A attendance for today is not updated after period 3", tone: "warn" as const, when: "15m ago" },
-  { text: "Hamza Ali (Grade 10 - Section A) has been absent 3 days in a row", tone: "danger" as const, when: "1h ago" },
-  { text: "5 monthly progress reports are waiting for your review", tone: "warn" as const, when: "3h ago" },
-];
+export const teacherNotifications: { text: string; tone: "warn" | "danger"; when: string }[] = [];
 
-// ---------- Overview: one data set per assigned class ----------
-
-export type AssessmentFormat = "MCQ Test" | "Subjective / Task" | "AI-Generated Quiz";
-export type AssessmentState = "Active" | "Due today" | "Scheduled";
-export type ResourceKind = "Textbook" | "Reference PDF" | "Syllabus guide";
-
-export const assessmentStateTone: Record<AssessmentState, Tone> = {
-  Active: "ok",
-  "Due today": "warn",
-  Scheduled: "neutral",
-};
+// ---------- Overview: the teacher's own class ----------
 
 export type ClassOverview = {
   id: string;
@@ -114,151 +122,66 @@ export type ClassOverview = {
   performanceIndex: number; // 0-100
   attendance: { present: number; absent: number; leave: number; updatedAt: string };
   absentees: { name: string; roll: string; note: string; tone: Tone }[];
-  subjects: { name: string; percent: number }[];
-  avgScore: number;
-  lastScores: { title: string; percent: number }[];
-  assessments: { title: string; subject: string; format: AssessmentFormat; state: AssessmentState; submitted: number; total: number; deadline: string }[];
-  resources: { books: number; guides: number; materials: number; top: { title: string; kind: ResourceKind; meta: string; opens: number }[] };
-  reports: { generated: number; pending: number; attention: { name: string; note: string }[] };
+  resources: { books: number; guides: number; materials: number };
 };
 
-export const PASS_MARK = 60;
+export const classOverviews: ClassOverview[] = [];
 
-export const classOverviews: ClassOverview[] = [
-  {
-    id: "10a",
-    label: "Grade 10 - Section A",
-    curriculum: 78,
-    performanceIndex: 74,
-    attendance: { present: 32, absent: 2, leave: 1, updatedAt: "08:05 AM" },
-    absentees: [
-      { name: "Hamza Ali", roll: "Roll 07", note: "3 days in a row", tone: "danger" },
-      { name: "Zainab Fatima", roll: "Roll 21", note: "No reason given", tone: "warn" },
-      { name: "Usman Saeed", roll: "Roll 28", note: "On leave (medical)", tone: "neutral" },
-    ],
-    subjects: [
-      { name: "Mathematics", percent: 82 },
-      { name: "Physics", percent: 70 },
-      { name: "Chemistry", percent: 65 },
-      { name: "English", percent: 88 },
-      { name: "Computer Science", percent: 76 },
-    ],
-    avgScore: 74,
-    lastScores: [
-      { title: "Algebra Unit Test", percent: 71 },
-      { title: "Optics Quiz", percent: 77 },
-      { title: "Organic Basics", percent: 69 },
-    ],
-    assessments: [
-      { title: "Algebra Mid-Term Quiz", subject: "Mathematics", format: "MCQ Test", state: "Active", submitted: 28, total: 35, deadline: "Closes in 2h 15m" },
-      { title: "Thermodynamics Assignment", subject: "Physics", format: "Subjective / Task", state: "Due today", submitted: 19, total: 35, deadline: "Due today, 8:00 PM" },
-      { title: "Chemical Bonding Practice", subject: "Chemistry", format: "AI-Generated Quiz", state: "Active", submitted: 24, total: 35, deadline: "Closes tomorrow" },
-      { title: "Essay Writing Task", subject: "English", format: "Subjective / Task", state: "Active", submitted: 12, total: 35, deadline: "Closes in 3 days" },
-      { title: "Trigonometry Test", subject: "Mathematics", format: "MCQ Test", state: "Scheduled", submitted: 0, total: 35, deadline: "Mon, 26 Oct" },
-    ],
+const ampm = (hm: string) => {
+  const [h, m] = hm.split(":").map(Number);
+  return `${String(((h + 11) % 12) + 1).padStart(2, "0")}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+
+/** Today's register, absentees and class resources for the teacher's class (class-teacher section first). */
+export async function loadClassOverview() {
+  const section = mySections[0];
+  classOverviews.splice(0, classOverviews.length);
+  teacherToday.checkIn = me.checkIn.time ? ampm(me.checkIn.time) : "";
+  if (!section) return;
+  const roster = rosterOf(section.section);
+  const today = todayIso();
+  let present = 0,
+    absent = 0,
+    leave = 0,
+    at = "";
+  const absentees: ClassOverview["absentees"] = [];
+  for (const s of roster) {
+    const logs = attendanceLogs(s, TERM_START, today);
+    const log = logs.find((l) => l.date === today);
+    if (!log) continue;
+    if (log.at && log.at > at) at = log.at;
+    if (log.status === "present") present++;
+    else if (log.status === "leave") {
+      leave++;
+      absentees.push({ name: s.name, roll: `Roll ${String(s.rollNo).padStart(2, "0")}`, note: log.remark ? `On leave (${log.remark})` : "On leave", tone: "neutral" });
+    } else {
+      absent++;
+      let run = 0;
+      for (const l of [...logs].sort((x, y) => y.date.localeCompare(x.date))) {
+        if (l.status !== "absent") break;
+        run++;
+      }
+      absentees.push({ name: s.name, roll: `Roll ${String(s.rollNo).padStart(2, "0")}`, note: run > 1 ? `${run} days in a row` : log.remark || "No reason given", tone: run > 1 ? "danger" : "warn" });
+    }
+  }
+  const { data } = await supabase.from("resources").select("category").eq("grade", parseInt(section.section));
+  const cats = (data ?? []) as { category: string }[];
+  classOverviews.push({
+    id: section.section,
+    label: section.label,
+    curriculum: 0,
+    performanceIndex: 0,
+    attendance: { present, absent, leave, updatedAt: at ? ampm(at) : "not yet" },
+    absentees,
     resources: {
-      books: 6,
-      guides: 3,
-      materials: 5,
-      top: [
-        { title: "Mathematics Grade 10 (Punjab Textbook)", kind: "Textbook", meta: "PDF · 312 pages", opens: 48 },
-        { title: "Physics Numericals Workbook", kind: "Reference PDF", meta: "PDF · 96 pages", opens: 31 },
-        { title: "Chemistry Syllabus Guide 2026-27", kind: "Syllabus guide", meta: "PDF · 18 pages", opens: 22 },
-      ],
+      books: cats.filter((c) => c.category === "textbook").length,
+      guides: cats.filter((c) => c.category === "helping").length,
+      materials: cats.filter((c) => c.category !== "textbook" && c.category !== "helping").length,
     },
-    reports: {
-      generated: 30,
-      pending: 5,
-      attention: [
-        { name: "Hamza Ali", note: "Below pass mark in 2 subjects" },
-        { name: "Bilal Ahmed", note: "Chemistry average 48%" },
-        { name: "Sana Tariq", note: "Score dropped 15% this month" },
-      ],
-    },
-  },
-  {
-    id: "9b",
-    label: "Grade 9 - Section B",
-    curriculum: 71,
-    performanceIndex: 68,
-    attendance: { present: 30, absent: 1, leave: 2, updatedAt: "08:12 AM" },
-    absentees: [
-      { name: "Ahmed Nawaz", roll: "Roll 03", note: "No reason given", tone: "warn" },
-      { name: "Maryam Iqbal", roll: "Roll 15", note: "On leave (family)", tone: "neutral" },
-      { name: "Daniyal Shah", roll: "Roll 19", note: "On leave (sports trip)", tone: "neutral" },
-    ],
-    subjects: [
-      { name: "Mathematics", percent: 74 },
-      { name: "Physics", percent: 66 },
-      { name: "Chemistry", percent: 61 },
-      { name: "Biology", percent: 79 },
-    ],
-    avgScore: 68,
-    lastScores: [
-      { title: "Linear Equations Quiz", percent: 64 },
-      { title: "Motion Unit Test", percent: 70 },
-      { title: "Cell Biology Quiz", percent: 72 },
-    ],
-    assessments: [
-      { title: "Linear Equations Retest", subject: "Mathematics", format: "MCQ Test", state: "Due today", submitted: 26, total: 33, deadline: "Due today, 6:00 PM" },
-      { title: "Force & Motion Worksheet", subject: "Physics", format: "Subjective / Task", state: "Active", submitted: 15, total: 33, deadline: "Closes in 2 days" },
-      { title: "Periodic Table Challenge", subject: "Chemistry", format: "AI-Generated Quiz", state: "Scheduled", submitted: 0, total: 33, deadline: "Wed, 21 Oct" },
-    ],
-    resources: {
-      books: 5,
-      guides: 2,
-      materials: 4,
-      top: [
-        { title: "Physics Grade 9 Textbook", kind: "Textbook", meta: "PDF · 264 pages", opens: 39 },
-        { title: "Biology Diagrams Handbook", kind: "Reference PDF", meta: "PDF · 54 pages", opens: 27 },
-        { title: "Mathematics Syllabus Guide 2026-27", kind: "Syllabus guide", meta: "PDF · 14 pages", opens: 18 },
-      ],
-    },
-    reports: {
-      generated: 26,
-      pending: 7,
-      attention: [
-        { name: "Ahmed Nawaz", note: "Below pass mark in Mathematics" },
-        { name: "Hira Asif", note: "Missed 2 assessments" },
-      ],
-    },
-  },
-  {
-    id: "8a",
-    label: "Grade 8 - Section A",
-    curriculum: 84,
-    performanceIndex: 81,
-    attendance: { present: 34, absent: 0, leave: 1, updatedAt: "07:58 AM" },
-    absentees: [{ name: "Ayesha Khan", roll: "Roll 02", note: "On leave (medical)", tone: "neutral" }],
-    subjects: [
-      { name: "Mathematics", percent: 86 },
-      { name: "General Science", percent: 81 },
-      { name: "English", percent: 90 },
-    ],
-    avgScore: 81,
-    lastScores: [
-      { title: "Fractions Test", percent: 83 },
-      { title: "Science Quiz 3", percent: 79 },
-      { title: "Grammar Check", percent: 82 },
-    ],
-    assessments: [
-      { title: "Fractions & Decimals Quiz", subject: "Mathematics", format: "AI-Generated Quiz", state: "Active", submitted: 31, total: 35, deadline: "Closes in 5h" },
-      { title: "Science Project Report", subject: "General Science", format: "Subjective / Task", state: "Scheduled", submitted: 0, total: 35, deadline: "Fri, 23 Oct" },
-    ],
-    resources: {
-      books: 4,
-      guides: 2,
-      materials: 3,
-      top: [
-        { title: "Mathematics Grade 8 Textbook", kind: "Textbook", meta: "PDF · 228 pages", opens: 35 },
-        { title: "Science Experiments Manual", kind: "Reference PDF", meta: "PDF · 42 pages", opens: 21 },
-        { title: "English Syllabus Guide 2026-27", kind: "Syllabus guide", meta: "PDF · 12 pages", opens: 12 },
-      ],
-    },
-    reports: {
-      generated: 33,
-      pending: 2,
-      attention: [{ name: "Fahad Mir", note: "Science average 55%" }],
-    },
-  },
-];
+  });
+
+  // Bell: today's register still open, and students absent several days running.
+  teacherNotifications.splice(0, teacherNotifications.length);
+  if (isWorkday(today) && present + absent + leave === 0) teacherNotifications.push({ text: `${section.label} attendance for today is not marked yet`, tone: "warn", when: "Today" });
+  for (const x of absentees) if (x.tone === "danger") teacherNotifications.push({ text: `${x.name} (${section.label}) has been absent ${x.note}`, tone: "danger", when: "Today" });
+}

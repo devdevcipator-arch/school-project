@@ -1,41 +1,31 @@
-// Student's own account (name shown across the student portal).
-// Front-end phase: the name is kept in this browser; replace with the account API in the backend phase.
+// Student's own account: the name on their student record (shown across the student portal)
+// and the sign-in email.
 
 import { useSyncExternalStore } from "react";
-import { student } from "./student";
-import { emailFor } from "./teachers";
+import { session } from "./session";
+import { student, studentRecord } from "./student";
+import { supabase } from "./supabase";
 
-const KEY = "student-account-name";
-const EVENT = "student-account-change";
+const listeners = new Set<() => void>();
 
-/** Sign-in email issued by the school (read only for the student). */
-export const studentEmail = emailFor(student.name);
+/** Sign-in email (read only for the student). */
+export const studentEmail = () => session.email;
 
-function read() {
-  try {
-    return localStorage.getItem(KEY) || student.name;
-  } catch {
-    return student.name;
-  }
-}
-
-export function saveStudentName(name: string) {
-  try {
-    localStorage.setItem(KEY, name);
-  } catch {}
-  window.dispatchEvent(new Event(EVENT));
+/** Saves the student's name to their record. */
+export async function saveStudentName(name: string) {
+  const { error } = await supabase.rpc("set_my_student_name", { p_name: name });
+  if (error) throw new Error(error.message);
+  studentRecord.name = name;
+  Object.assign(student, { name, firstName: name.split(" ")[0] });
+  listeners.forEach((l) => l());
 }
 
 function subscribe(cb: () => void) {
-  window.addEventListener(EVENT, cb);
-  window.addEventListener("storage", cb);
-  return () => {
-    window.removeEventListener(EVENT, cb);
-    window.removeEventListener("storage", cb);
-  };
+  listeners.add(cb);
+  return () => listeners.delete(cb);
 }
 
 /** The student's current display name, kept in sync everywhere it is shown. */
 export function useStudentName() {
-  return useSyncExternalStore(subscribe, read, () => student.name);
+  return useSyncExternalStore(subscribe, () => student.name, () => student.name);
 }

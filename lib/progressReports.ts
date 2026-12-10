@@ -1,10 +1,13 @@
 // Progress reports: a teacher picks a student, names the time frame and writes about their performance.
 // Shared by the teacher Reports page (write + list) and the student Reports page (read-only).
-// Front-end only: kept in this browser's storage; replace with the API in the backend phase.
+// Stored in Supabase (progress_reports): teachers see the ones they wrote, students their own.
 
 import { useSyncExternalStore } from "react";
-import { classRoster, studentRecord } from "./student";
-import { teacher } from "./teacher";
+import { session } from "./session";
+import { students } from "./students";
+import { supabase } from "./supabase";
+import { teachers } from "./teachers";
+import { afterUndoWindow } from "./undo";
 
 export type ProgressReport = {
   id: string;
@@ -17,95 +20,77 @@ export type ProgressReport = {
   createdAt: string;
 };
 
-const KEY = "progress-reports-v1";
+let list: ProgressReport[] = [];
 const listeners = new Set<() => void>();
-let cache: ProgressReport[] | null = null;
-
-const other = classRoster.find((s) => s.id !== studentRecord.id) ?? studentRecord;
-
-const SEED: ProgressReport[] = [
-  {
-    id: "seed-2",
-    studentId: studentRecord.id,
-    studentName: studentRecord.name,
-    section: studentRecord.section,
-    timeFrame: "October 2026",
-    description:
-      "Ayesha has kept up her strong start. Her Mathematics work is accurate and neatly presented, and she now explains her steps clearly when asked. She should spend a little more time on English essay structure before the mid-term.",
-    author: teacher.name,
-    createdAt: "2026-10-30T10:15:00.000Z",
-  },
-  {
-    id: "seed-1",
-    studentId: studentRecord.id,
-    studentName: studentRecord.name,
-    section: studentRecord.section,
-    timeFrame: "August to September 2026",
-    description:
-      "A confident first month back. Ayesha participates actively, submits homework on time and helps classmates during group work. Science practicals need a bit more care with recording observations.",
-    author: teacher.name,
-    createdAt: "2026-09-30T09:00:00.000Z",
-  },
-  {
-    id: "seed-0",
-    studentId: other.id,
-    studentName: other.name,
-    section: other.section,
-    timeFrame: "October 2026",
-    description: "Steady progress this month. Attendance has improved and classwork is more complete. Regular revision of Physics formulas is recommended.",
-    author: teacher.name,
-    createdAt: "2026-10-28T11:40:00.000Z",
-  },
-];
-
-const read = (): ProgressReport[] => {
-  if (cache) return cache;
-  try {
-    const raw = localStorage.getItem(KEY);
-    cache = raw ? (JSON.parse(raw) as ProgressReport[]) : SEED;
-  } catch {
-    cache = SEED;
-  }
-  return cache;
-};
-
-const write = (next: ProgressReport[]) => {
-  cache = next;
-  try {
-    localStorage.setItem(KEY, JSON.stringify(next));
-  } catch {}
-  listeners.forEach((l) => l());
-};
-
+const emit = () => listeners.forEach((l) => l());
 const subscribe = (l: () => void) => {
   listeners.add(l);
-  // The other portal changed the list in another tab.
-  const onStorage = (e: StorageEvent) => {
-    if (e.key !== KEY) return;
-    cache = null;
-    l();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(l);
-    window.removeEventListener("storage", onStorage);
+  return () => listeners.delete(l);
+};
+
+type Row = { id: string; student: string; author: string; time_frame: string; description: string; created_at: string };
+const toReport = (r: Row): ProgressReport => {
+  const st = students.find((x) => x.id === r.student);
+  return {
+    id: r.id,
+    studentId: r.student,
+    studentName: st?.name ?? "",
+    section: st?.section ?? "",
+    timeFrame: r.time_frame,
+    description: r.description,
+    author: teachers.find((t) => t.id === r.author)?.name ?? "",
+    createdAt: r.created_at,
   };
 };
 
-/** All reports, newest first. */
-export const useProgressReports = () => useSyncExternalStore(subscribe, read, () => SEED);
+export async function loadReports() {
+  const { data, error } = await supabase.from("progress_reports").select("id, student, author, time_frame, description, created_at").order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+  list = (data as Row[]).map(toReport);
+  emit();
+}
 
-export const addReport = (r: Omit<ProgressReport, "id" | "createdAt" | "author">) => {
-  const report: ProgressReport = { ...r, id: `r-${Date.now()}`, author: teacher.name, createdAt: new Date().toISOString() };
-  write([report, ...read()]);
+const empty: ProgressReport[] = [];
+/** All reports this user may see, newest first. */
+export const useProgressReports = () => useSyncExternalStore(subscribe, () => list, () => empty);
+
+export async function addReport(r: Omit<ProgressReport, "id" | "createdAt" | "author">) {
+  const { data, error } = await supabase
+    .from("progress_reports")
+    .insert({ student: r.studentId, author: session.personId, time_frame: r.timeFrame, description: r.description })
+    .select("id, student, author, time_frame, description, created_at")
+    .single();
+  if (error) throw new Error(error.message);
+  const report = toReport(data as Row);
+  list = [report, ...list];
+  emit();
   return report;
-};
+}
 
-export const removeReport = (id: string) => write(read().filter((r) => r.id !== id));
+/** Takes a report off the list now and deletes it after the Undo window. Returns Undo. */
+export function removeReport(id: string, onError?: () => void) {
+  const before = list;
+  list = list.filter((r) => r.id !== id);
+  emit();
+  const cancel = afterUndoWindow(
+    async () => {
+      const { error } = await supabase.from("progress_reports").delete().eq("id", id);
+      if (error) throw new Error(error.message);
+    },
+    () => {
+      list = before;
+      emit();
+      onError?.();
+    },
+  );
+  return () => {
+    cancel();
+    list = before;
+    emit();
+  };
+}
 
-export const restoreReports = (list: ProgressReport[]) => write(list);
-
-export const getReports = () => read();
+export const getReports = () => list;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 export const reportDate = (iso: string) => `${Number(iso.slice(8, 10))} ${MONTHS[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;

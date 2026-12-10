@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { buttonClass } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { pillClass, useSlidingPill } from "@/components/motion/useSlidingPill";
@@ -8,7 +8,6 @@ import {
   categories,
   formatDate,
   formatSize,
-  notices as seed,
   plainText,
   readUnit,
   type Attachment,
@@ -18,7 +17,7 @@ import {
 import { Pagination, Select, Toast, usePaged, fieldClass, ghostSm, type ToastData } from "@/components/dashboard/controls";
 import Composer, { type ComposerResult } from "./Composer";
 import { savePresets, setEmergency, useEmergency, usePresets } from "./emergency";
-import { readNotices, saveNotices, useNoticeList } from "./store";
+import { openAttachment, readNotices, removeNotice, saveNotices, useNoticeList } from "./store";
 import { AudienceTag, PriorityBadge, PriorityDot } from "./tags";
 
 type Tab = "all" | "school" | "staff" | "students" | "drafts";
@@ -225,7 +224,7 @@ function StatusBadge({ n }: { n: Notice }) {
 
 function ReadMetric({ n, compact = false }: { n: Notice; compact?: boolean }) {
   if (n.status !== "published") return <span className="text-[.78rem] text-ink/45">Not sent yet</span>;
-  const pct = Math.round((n.reads.read / n.reads.total) * 100);
+  const pct = n.reads.total ? Math.round((n.reads.read / n.reads.total) * 100) : 0;
   const unit = readUnit(n.audience);
   const text = unit === "Teachers" ? `${n.reads.read}/${n.reads.total} Teachers read` : `${pct}% ${unit} viewed`;
   return (
@@ -407,7 +406,9 @@ function FilePreview({ file, onClose }: { file: Attachment; onClose: () => void 
             <span key={i} className="h-2 rounded bg-ink/10" style={{ width: `${w}%` }} />
           ))}
         </div>
-        <p className="mt-4 text-center text-[.8rem] text-ink/50">Full document preview will be available once file storage is connected.</p>
+        <button type="button" onClick={() => openAttachment(file)} className={buttonClass("primary", "md", "mt-4 w-full cursor-pointer")}>
+          Open file
+        </button>
       </div>
     </div>
   );
@@ -420,12 +421,17 @@ function FilePreview({ file, onClose }: { file: Attachment; onClose: () => void 
 const noop = () => () => {};
 const monthKey = (d: Date) => `${d.getFullYear()}-${d.getMonth()}`;
 const currentMonth = () => monthKey(new Date());
-const seedMonth = monthKey(new Date(seed.reduce((a, n) => (n.date > a ? n.date : a), seed[0].date)));
+const seedMonth = "";
 
 export default function AnnouncementsBoard({ startComposing = false }: { startComposing?: boolean }) {
   // Shared store, so published notices reach the student portal.
   const list = useNoticeList();
-  const setList = useCallback((next: Notice[] | ((l: Notice[]) => Notice[])) => saveNotices(typeof next === "function" ? next(readNotices()) : next), []);
+  const failRef = useRef(() => {});
+  const setList = useCallback(
+    (next: Notice[] | ((l: Notice[]) => Notice[])) =>
+      saveNotices(typeof next === "function" ? next(readNotices()) : next, () => failRef.current()),
+    [],
+  );
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState("all");
@@ -437,6 +443,9 @@ export default function AnnouncementsBoard({ startComposing = false }: { startCo
   const [toast, setToast] = useState<ToastData | null>(null);
 
   const closeToast = useCallback(() => setToast(null), []);
+  useEffect(() => {
+    failRef.current = () => setToast({ text: "Could not save the change. Please try again." });
+  }, []);
   const closeFile = useCallback(() => setFile(null), []);
   const tabIndex = tabs.findIndex((t) => t.key === tab);
   const { listRef, target, setHover } = useSlidingPill(tabIndex);
@@ -482,9 +491,8 @@ export default function AnnouncementsBoard({ startComposing = false }: { startCo
       setToast({ text: n.pinned ? "Notice unpinned." : "Notice pinned to the top." });
     },
     onDelete: (n) => {
-      const before = list;
-      setList((l) => l.filter((x) => x.id !== n.id));
-      setToast({ text: `Deleted "${n.title}".`, action: { label: "Undo", run: () => (setList(before), setToast(null)) } });
+      const undo = removeNotice(n.id, () => setToast({ text: "Could not delete the notice. Please try again." }));
+      setToast({ text: `Deleted "${n.title}".`, action: { label: "Undo", run: () => (undo(), setToast(null)) } });
     },
   };
 

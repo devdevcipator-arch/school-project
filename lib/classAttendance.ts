@@ -1,14 +1,24 @@
-// Teacher portal, Class Attendance: assigned sections, rosters and past registers.
-// Past days come from the same generator as the principal's student logs; replace with the real API later.
+// Teacher portal, Class Attendance: assigned sections, rosters and submitted registers (Supabase).
 
-import { attendanceLogs, isSchoolDay, students, type DayStatus, type Student } from "./students";
+import { session } from "./session";
+import { attendanceLogs, isSchoolDay, putDayLogs, students, type DayStatus, type Student } from "./students";
+import { supabase } from "./supabase";
+import { teachers } from "./teachers";
 
-/** Sections this teacher takes roll call for (same order as the Overview class picker). */
-export const mySections = [
-  { section: "10-A", label: "Grade 10 - Section A" },
-  { section: "9-B", label: "Grade 9 - Section B" },
-  { section: "8-A", label: "Grade 8 - Section A" },
-];
+/** Sections this teacher teaches: their class-teacher section first, then every section of the grades they teach. */
+export const mySections: { section: string; label: string }[] = [];
+
+export function loadMySections() {
+  const t = teachers.find((x) => x.id === session.personId);
+  if (!t) return;
+  const grades = t.classes.map((g) => Number(g.replace("Grade ", "")));
+  const list = [
+    ...(t.classTeacher ? [t.classTeacher] : []),
+    ...session.classes.filter((c) => grades.includes(c.grade)).flatMap((c) => c.sections),
+  ];
+  const unique = [...new Set(list)];
+  mySections.splice(0, mySections.length, ...unique.map((s) => ({ section: s, label: `Grade ${parseInt(s)} - Section ${s.split("-")[1] ?? s}` })));
+}
 
 export const rosterOf = (section: string): Student[] => students.filter((s) => s.section === section).sort((a, b) => a.rollNo - b.rollNo);
 
@@ -18,18 +28,24 @@ export type Marks = Record<string, Mark>;
 /** Exception-based default: everyone starts Present. */
 export const allPresent = (roster: Student[]): Marks => Object.fromEntries(roster.map((s) => [s.id, { status: "present", remark: "" }]));
 
-/** The register that was submitted for a past school day. */
-export function pastRegister(roster: Student[], date: string): Marks {
-  return Object.fromEntries(
-    roster.map((s) => {
-      const log = attendanceLogs(s, date, date)[0];
-      return [s.id, { status: log?.status ?? "present", remark: log?.remark ?? "" }];
-    }),
-  );
+/** The register submitted for a day, or null when none was submitted. Students added later count as Present. */
+export function pastRegister(roster: Student[], date: string): Marks | null {
+  const logs = roster.map((s) => attendanceLogs(s, date, date)[0]);
+  if (!logs.some(Boolean)) return null;
+  return Object.fromEntries(roster.map((s, i) => [s.id, { status: logs[i]?.status ?? "present", remark: logs[i]?.remark ?? "" }]));
 }
 
-/** Mock submission time for past registers, e.g. "08:12". */
-export const pastSubmitTime = (date: string) => `08:${String(5 + (Number(date.slice(8)) % 20)).padStart(2, "0")}`;
+/** Time a day's register was submitted, e.g. "08:12". */
+export const pastSubmitTime = (roster: Student[], date: string) =>
+  roster.map((s) => attendanceLogs(s, date, date)[0]?.at ?? "").sort().at(-1) || undefined;
+
+/** Saves a day's register for the whole roster. */
+export async function submitRegister(date: string, marks: Marks) {
+  const rows = Object.entries(marks).map(([student, m]) => ({ student, date, status: m.status, remark: m.status === "present" ? "" : m.remark.trim(), marked_by: session.personId || null, marked_at: new Date().toISOString() }));
+  const { error } = await supabase.from("student_attendance").upsert(rows);
+  if (error) throw new Error(error.message);
+  putDayLogs(date, marks, new Date().toTimeString().slice(0, 5));
+}
 
 export const remarkPresets: Record<Exclude<DayStatus, "present">, string[]> = {
   absent: ["Informed via parent call", "No information from parents", "Sick, guardian informed"],
