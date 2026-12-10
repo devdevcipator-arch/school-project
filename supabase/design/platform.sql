@@ -1,7 +1,7 @@
 -- =====================================================================
 -- School platform: full database DESIGN (not applied yet)
 -- =====================================================================
--- Built from every page and form in the front-end as of 2026-12-09.
+-- Built from every page and form in the front-end as of 2026-12-10.
 -- Rule used: a table or column exists only if a page creates it, edits it
 -- or shows it. Values a page only calculates (attendance %, fee status,
 -- days late, read %, trends, KPI tiles, notifications) are NOT stored.
@@ -263,8 +263,9 @@ create table public.talents (
   id            uuid primary key default gen_random_uuid(),
   student       uuid not null unique references public.students(id) on delete cascade,
   level         talent_level not null,
-  primary_skill text not null,
-  primary_role  text not null default ''
+  primary_skill    text not null,
+  primary_category text not null,           -- shown with the skill on talent cards
+  primary_role     text not null default ''
 );
 
 create table public.talent_skills (
