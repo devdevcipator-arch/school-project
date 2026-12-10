@@ -692,3 +692,19 @@ begin
 end $$;
 revoke all on function public.set_my_student_name(text) from public, anon;
 grant execute on function public.set_my_student_name(text) to authenticated;
+
+-- Fees > Send Defaulter Reminders > "Send to Portal": the reminder shows in the student's portal.
+create table public.fee_reminders (
+  id         uuid primary key default gen_random_uuid(),
+  school     uuid not null default public.my_school() references public.users(id) on delete cascade,
+  student    uuid not null references public.students(id) on delete cascade,
+  message    text not null,
+  created_at timestamptz not null default now()
+);
+create index on public.fee_reminders (student, created_at desc);
+alter table public.fee_reminders enable row level security;
+create policy fee_reminders_principal on public.fee_reminders for all to authenticated
+  using (school = auth.uid())
+  with check (school = auth.uid() and exists (select 1 from public.students s where s.id = student and s.school = auth.uid()));
+create policy fee_reminders_student on public.fee_reminders for select to authenticated
+  using (student = (select public.my_student_id()));

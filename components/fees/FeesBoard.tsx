@@ -19,7 +19,8 @@ import { sectionLabel, sections } from "@/lib/students";
 import { downloadFeeCsv, printFeeReport, printPaymentHistory } from "./documents";
 import FeeLedger from "./FeeLedger";
 import { Aging, FeeStatusBadge } from "./parts";
-import ReminderPanel, { type Channel } from "./ReminderPanel";
+import { sendEmailReminders, sendPortalReminders } from "@/lib/feeReminders";
+import ReminderPanel, { fillMessage, reminderTemplate, type Channel } from "./ReminderPanel";
 
 const PAGE_SIZE = 15;
 const noop = () => () => {};
@@ -261,19 +262,46 @@ export default function FeesBoard() {
   const actions: Actions = {
     alerted,
     onLedger: (a) => setLedgerId(a.student.id),
-    onAlert: (r) => {
+    onAlert: async (r) => {
+      try {
+        await sendPortalReminders([{ student: r.account.student.id, message: fillMessage(reminderTemplate(), r) }]);
+      } catch (e) {
+        setToast({ text: (e as Error).message });
+        return;
+      }
       setAlerted((s) => new Set(s).add(r.account.student.id));
-      setToast({ text: `Fee alert sent to ${r.account.student.guardian} (${r.account.student.phone}).` });
+      setToast({ text: `Fee reminder sent to ${r.account.student.name}'s portal.` });
     },
   };
 
-  const sendReminders = (to: FeeRecord[], via: Channel[]) => {
-    setAlerted((s) => {
-      const next = new Set(s);
-      to.forEach((r) => next.add(r.account.student.id));
-      return next;
-    });
-    setToast({ text: `Reminders sent to ${to.length} guardians via ${via.join(", ")}.` });
+  const sendReminders = async (to: FeeRecord[], via: Channel[], message: string) => {
+    const items = to.map((r) => ({ student: r.account.student.id, message: fillMessage(message, r) }));
+    const done: string[] = [];
+    const problems: string[] = [];
+    if (via.includes("Send to Portal")) {
+      try {
+        await sendPortalReminders(items);
+        done.push(`${to.length} student portal${to.length === 1 ? "" : "s"}`);
+      } catch (e) {
+        problems.push((e as Error).message);
+      }
+    }
+    if (via.includes("Email")) {
+      try {
+        const { sent, skipped } = await sendEmailReminders(items);
+        done.push(`${sent} email${sent === 1 ? "" : "s"}`);
+        if (skipped.length) problems.push(`${skipped.length} email${skipped.length === 1 ? "" : "s"} could not be sent.`);
+      } catch (e) {
+        problems.push((e as Error).message);
+      }
+    }
+    if (done.length)
+      setAlerted((s) => {
+        const next = new Set(s);
+        to.forEach((r) => next.add(r.account.student.id));
+        return next;
+      });
+    setToast({ text: [done.length ? `Reminders sent: ${done.join(" and ")}.` : "", ...problems].filter(Boolean).join(" ") });
   };
 
   const ledgerAccount = ledgerId ? list.find((a) => a.student.id === ledgerId) : undefined;

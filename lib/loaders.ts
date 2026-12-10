@@ -2,6 +2,7 @@
 
 import { loadMySections } from "./classAttendance";
 import { loadNotices } from "@/components/announcements/store";
+import { loadMyReminders } from "./feeReminders";
 import { loadFees } from "./fees";
 import { computePrincipal } from "./principal";
 import { getReports, loadReports } from "./progressReports";
@@ -29,6 +30,8 @@ export async function loadPortal(role: Role) {
   if (role === "principal") computePrincipal();
   if (role === "student") {
     await loadStudentPortal();
+    // Bell: fee reminders from the principal (last 30 days).
+    for (const r of await loadMyReminders()) studentNotifications.push({ text: r.message, tone: "danger", when: shortDate(r.created_at.slice(0, 10)) });
     // Bell: progress reports from the last week.
     const weekAgo = new Date(Date.now() - 7 * 86_400_000).toISOString();
     for (const r of getReports()) {
