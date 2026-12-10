@@ -136,7 +136,7 @@ export function ConfirmDialog({ dayLabel, absent, leave, onConfirm, onClose }: {
         <NameList title="Absent" tone="danger" list={absent} />
         <NameList title="On leave" tone="warn" list={leave} />
       </div>
-      <p className="mt-4 rounded-xl bg-primary/6 px-3.5 py-2.5 text-[.8rem] text-ink/65">The principal&apos;s dashboard updates instantly and parents of absent students get a notification.</p>
+      <p className="mt-4 rounded-xl bg-primary/6 px-3.5 py-2.5 text-[.8rem] text-ink/65">The principal&apos;s dashboard updates instantly.</p>
       <div className="mt-5 flex flex-wrap gap-2.5">
         <button type="button" onClick={onConfirm} className={buttonClass("primary", "md", "flex-1 cursor-pointer")}>
           Confirm & Submit

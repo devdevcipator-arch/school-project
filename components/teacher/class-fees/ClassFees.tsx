@@ -209,7 +209,7 @@ function Board({ todayIso }: { todayIso: string }) {
             }
             save({ state: "submitted", savedAt: stamp() });
             setConfirming(false);
-            setToast({ text: `Class ${section} fee register for ${monthLabel(month)} submitted. Principal dashboard updated and parents of unpaid students reminded.` });
+            setToast({ text: `Class ${section} fee register for ${monthLabel(month)} submitted. Principal dashboard updated.` });
           }}
         />
       )}

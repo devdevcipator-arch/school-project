@@ -227,7 +227,7 @@ function Board({ todayIso }: { todayIso: string }) {
             }
             save({ state: "submitted", savedAt: nowHm() });
             setConfirming(false);
-            setToast({ text: `Class ${sectionName} attendance submitted. Principal dashboard and parents notified.` });
+            setToast({ text: `Class ${sectionName} attendance submitted. Principal dashboard updated.` });
           }}
         />
       )}
