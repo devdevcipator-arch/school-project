@@ -34,7 +34,7 @@ function inTab(n: Notice, t: Tab) {
   if (t === "drafts") return n.status === "draft";
   if (n.status === "draft") return false;
   if (t === "school") return n.audience === "school";
-  if (t === "staff") return n.audience === "staff" || n.audience === "department";
+  if (t === "staff") return n.audience === "staff";
   if (t === "students") return n.audience === "students" || n.audience === "classes";
   return true;
 }
@@ -447,7 +447,7 @@ export default function AnnouncementsBoard({ startComposing = false }: { startCo
     const sent = list.filter((n) => n.status !== "draft");
     return {
       active: sent.length,
-      staff: sent.filter((n) => (n.audience === "staff" || n.audience === "department") && thisMonth(n)).length,
+      staff: sent.filter((n) => n.audience === "staff" && thisMonth(n)).length,
       students: sent.filter((n) => (n.audience === "students" || n.audience === "classes") && thisMonth(n)).length,
       urgent: sent.filter((n) => n.priority === "urgent").length,
       drafts: list.length - sent.length,
@@ -510,7 +510,7 @@ export default function AnnouncementsBoard({ startComposing = false }: { startCo
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Metric label="Total Active Notices" value={metrics.active} icon="M3 11l15-6v14L3 13z M7 13v5h3v-4" note={`${metrics.drafts} draft${metrics.drafts === 1 ? "" : "s"} not yet sent`} />
-        <Metric label="Staff Circulars This Month" value={metrics.staff} icon="M6 11V8a6 6 0 0 1 12 0v3 M5 11h14v10H5z M12 15v2" note="Teachers and departments" />
+        <Metric label="Staff Circulars This Month" value={metrics.staff} icon="M6 11V8a6 6 0 0 1 12 0v3 M5 11h14v10H5z M12 15v2" note="Teachers and staff" />
         <Metric label="Student Notices This Month" value={metrics.students} icon="M3 9l9-5 9 5-9 5z M7 11.5V16c0 1.5 2.2 3 5 3s5-1.5 5-3v-4.5" note="Students, parents and classes" />
         <Metric label="High-Priority / Urgent" value={metrics.urgent} icon="M12 4 2.5 20h19z M12 10v4 M12 17h.01" tone="danger" note="Active urgent broadcasts" />
       </div>

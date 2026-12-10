@@ -1,7 +1,7 @@
 // Announcements & Circulars: types + front-end mock data.
 // Replace the mock list with real API data in the backend phase.
 
-export type AudienceKey = "school" | "staff" | "students" | "classes" | "department";
+export type AudienceKey = "school" | "staff" | "students" | "classes";
 export type Priority = "normal" | "important" | "urgent";
 export type NoticeStatus = "published" | "scheduled" | "draft";
 export type Channel = "feed" | "banner" | "sms";
@@ -17,14 +17,12 @@ export const categories = [
 export type Category = (typeof categories)[number];
 
 export const grades = Array.from({ length: 10 }, (_, i) => `Grade ${i + 1}`);
-export const departments = ["Science", "Mathematics", "Humanities", "Languages", "Computer Science", "Sports", "Administrative Staff"];
 
 export const audiences: { key: AudienceKey; label: string; short: string; hint: string }[] = [
   { key: "school", label: "School-Wide", short: "All School", hint: "All teachers and students" },
   { key: "staff", label: "Teachers / Staff Only", short: "Staff Only", hint: "Internal faculty notice" },
   { key: "students", label: "Students Only", short: "Students Only", hint: "Students and parents" },
   { key: "classes", label: "Specific Classes", short: "Classes", hint: "Pick grade levels" },
-  { key: "department", label: "Department-Specific", short: "Department", hint: "Pick teacher departments" },
 ];
 
 export const priorities: { key: Priority; label: string; hint: string }[] = [
@@ -47,7 +45,7 @@ export type Notice = {
   /** Rich-text HTML authored in the composer. */
   body: string;
   audience: AudienceKey;
-  /** Grades or departments when the audience is "classes" or "department". */
+  /** Grades when the audience is "classes". */
   targets: string[];
   category: Category;
   priority: Priority;
@@ -63,7 +61,7 @@ export type Notice = {
 
 /** Read-receipt unit per audience, so staff notices count teachers and others count students. */
 export function readUnit(a: AudienceKey) {
-  return a === "staff" || a === "department" ? "Teachers" : a === "school" ? "Recipients" : "Students";
+  return a === "staff" ? "Teachers" : a === "school" ? "Recipients" : "Students";
 }
 
 export const notices: Notice[] = [
@@ -135,8 +133,8 @@ export const notices: Notice[] = [
     id: "n5",
     title: "Science faculty: lab safety guidelines update",
     body: "<p>Updated lab safety guidelines are attached. Please brief your classes before the next practical.</p>",
-    audience: "department",
-    targets: ["Science"],
+    audience: "staff",
+    targets: [],
     category: "Administrative / HR",
     priority: "normal",
     status: "published",

@@ -8,7 +8,6 @@ import {
   audiences,
   categories,
   channels,
-  departments,
   formatSize,
   grades,
   plainText,
@@ -329,8 +328,8 @@ export default function Composer({ initial, onClose, onSubmit }: { initial: Noti
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const needsTargets = audience === "classes" || audience === "department";
-  const targetOptions = audience === "classes" ? grades : departments;
+  const needsTargets = audience === "classes";
+  const targetOptions = grades;
 
   const draft = (): Notice => ({
     id,
@@ -345,7 +344,7 @@ export default function Composer({ initial, onClose, onSubmit }: { initial: Noti
     author: "Principal Office",
     attachments: files,
     channels: chs,
-    reads: initial?.reads ?? { read: 0, total: audience === "staff" || audience === "department" ? 30 : 642 },
+    reads: initial?.reads ?? { read: 0, total: audience === "staff" ? 30 : 642 },
     pinned: initial?.pinned ?? false,
   });
 
@@ -353,7 +352,7 @@ export default function Composer({ initial, onClose, onSubmit }: { initial: Noti
     const e: Errors = {};
     if (!title.trim()) e.title = "Add a title so recipients know what this is about.";
     if (action === "broadcast") {
-      if (needsTargets && !targets.length) e.targets = `Select at least one ${audience === "classes" ? "grade" : "department"}.`;
+      if (needsTargets && !targets.length) e.targets = "Select at least one grade.";
       if (!plainText(body)) e.body = "Write the notice content before broadcasting.";
       if (mode === "schedule" && (!scheduleAt || new Date(scheduleAt) <= new Date())) e.schedule = "Pick a future date and time.";
     }
@@ -470,9 +469,9 @@ export default function Composer({ initial, onClose, onSubmit }: { initial: Noti
                 </fieldset>
                 {needsTargets && (
                   <fieldset className="mt-4 animate-fade-in rounded-2xl bg-surface/70 p-4" aria-describedby={errors.targets ? "err-targets" : undefined}>
-                    <legend className="sr-only">{audience === "classes" ? "Grade levels" : "Departments"}</legend>
+                    <legend className="sr-only">Grade levels</legend>
                     <div className="mb-3 flex items-center justify-between gap-2">
-                      <p className="text-[.8rem] font-bold text-ink/70">{audience === "classes" ? "Select grade levels" : "Select departments"}</p>
+                      <p className="text-[.8rem] font-bold text-ink/70">Select grade levels</p>
                       <button
                         type="button"
                         onClick={() => setTargets(targets.length === targetOptions.length ? [] : targetOptions)}

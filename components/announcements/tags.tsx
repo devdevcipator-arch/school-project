@@ -7,7 +7,6 @@ const audienceStyle: Record<AudienceKey, { cls: string; icon: string }> = {
   staff: { cls: "bg-primary/10 text-primary", icon: "M6 11V8a6 6 0 0 1 12 0v3 M5 11h14v10H5z M12 15v2" },
   students: { cls: "bg-accent/15 text-[#3d6e71]", icon: "M3 9l9-5 9 5-9 5z M7 11.5V16c0 1.5 2.2 3 5 3s5-1.5 5-3v-4.5" },
   classes: { cls: "border border-accent/50 bg-white text-[#3d6e71]", icon: "M4 6h16 M4 12h16 M4 18h10" },
-  department: { cls: "border border-primary/35 bg-white text-primary", icon: "M4 20V8l8-4 8 4v12 M9 20v-6h6v6" },
 };
 
 export function AudienceTag({ audience, targets = [] }: { audience: AudienceKey; targets?: string[] }) {

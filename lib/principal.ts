@@ -25,7 +25,7 @@ export const principalTitles: Record<string, { eyebrow: string; title: string; d
   "/principal/announcements": {
     eyebrow: "Announcements",
     title: "Institutional Announcements & Circulars",
-    description: "Create, manage, and dispatch broadcasts across staff, students, and departments.",
+    description: "Create, manage, and dispatch broadcasts across the whole school, staff, students, and classes.",
   },
   "/principal/teachers": {
     eyebrow: "Faculty",
