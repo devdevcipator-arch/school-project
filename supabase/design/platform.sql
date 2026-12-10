@@ -31,7 +31,7 @@ create type leave_status      as enum ('Pending', 'Approved', 'Declined');
 create type fee_plan          as enum ('monthly', 'biannual', 'annual');
 create type payment_kind      as enum ('part', 'final');
 create type assessment_kind   as enum ('Quiz', 'Test', 'Homework');
-create type notice_audience   as enum ('school', 'staff', 'students', 'classes', 'department');
+create type notice_audience   as enum ('school', 'staff', 'students', 'classes');
 create type notice_category   as enum ('Emergency Alert', 'Holiday / Closure', 'Exam / Academic', 'Administrative / HR', 'Event / Sports', 'General Notice');
 create type notice_priority   as enum ('normal', 'important', 'urgent');
 create type notice_status     as enum ('published', 'scheduled', 'draft');
@@ -189,7 +189,7 @@ create table public.fee_payments (
 -- 5. Announcements
 -- ---------------------------------------------------------------------
 -- Principal composer; students/teachers read in their Notices feed.
--- targets = grades ('Grade 9') or departments, when audience needs them.
+-- targets = grades ('Grade 9'), only when audience = 'classes'.
 -- date = publish time, scheduled time, or last edit for drafts.
 create table public.notices (
   id          uuid primary key default gen_random_uuid(),
@@ -205,7 +205,7 @@ create table public.notices (
   date        timestamptz not null default now(),
   channels    notice_channel[] not null default '{feed}',
   pinned      boolean not null default false,
-  check (audience not in ('classes', 'department') or cardinality(targets) >= 1)
+  check (audience <> 'classes' or cardinality(targets) >= 1)
 );
 
 create table public.notice_attachments (

@@ -27,7 +27,7 @@ create type leave_status         as enum ('Pending', 'Approved', 'Declined');
 create type fee_plan             as enum ('monthly', 'biannual', 'annual');
 create type payment_kind         as enum ('part', 'final');
 
-create type notice_audience      as enum ('school', 'staff', 'students', 'parents', 'classes', 'department');
+create type notice_audience      as enum ('school', 'staff', 'students', 'parents', 'classes');
 create type notice_priority      as enum ('normal', 'important', 'urgent');
 create type notice_status        as enum ('published', 'scheduled', 'draft');
 create type notice_channel       as enum ('feed', 'banner', 'sms');
@@ -342,7 +342,7 @@ create table announcements (
   title         text not null,
   body_html     text not null default '',
   audience      notice_audience not null,
-  targets       text[] not null default '{}',   -- section codes or departments
+  targets       text[] not null default '{}',   -- section codes (audience = classes)
   category      notice_category not null default 'General Notice',
   priority      notice_priority not null default 'normal',
   status        notice_status not null default 'draft',
