@@ -230,15 +230,6 @@ export async function loadStudentPortal() {
 
 
 
-export const latestResult = {
-  title: "Physics Unit Test 2",
-  subject: "Physics",
-  score: 42,
-  total: 50,
-  classAverage: 71,
-  gradedOn: "18 Oct",
-};
-
 export type Period = { start: string; end: string; subject: string; teacher: string; room: string; isBreak?: boolean };
 
 /** Today's timetable. Times are 24h "HH:MM" so the current period can be found from the clock. */

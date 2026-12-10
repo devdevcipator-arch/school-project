@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react";
 import StatusSwitch, { useTeacherStatus } from "@/components/teacher/StatusSwitch";
 import { Icon } from "@/components/ui/Icon";
 import { me } from "@/lib/myAttendance";
-import { teacher, teacherToday } from "@/lib/teacher";
+import { teacher } from "@/lib/teacher";
 import { clock } from "@/lib/teachers";
 
 // Date and greeting come from the viewer's clock, so they render on the client only.
@@ -49,9 +49,6 @@ export default function GreetingBar() {
 
       <div className="relative mt-5 flex flex-wrap gap-2.5">
         <Chip icon="M5 12l4 4 10-10">{statusText}</Chip>
-        <Chip icon="M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18z M12 7v5l3 2">
-          {teacherToday.classesRemaining} of {teacherToday.classesTotal} classes remaining today
-        </Chip>
       </div>
     </section>
   );

@@ -1,22 +1,19 @@
 
 import { Kpi, Ring, kpiBig as big, kpiSub as sub } from "@/components/dashboard/kpi";
-import { Badge, Bar } from "@/components/dashboard/ui";
-import { latestResult, pendingWork, studentAttendance } from "@/lib/student";
+import { Badge } from "@/components/dashboard/ui";
+import { pendingWork, studentAttendance } from "@/lib/student";
 
 /* ---------- KPI row ---------- */
 
 export function KpiRow() {
   const { present, absent, leave } = studentAttendance;
-  const rate = Math.round((present / (present + absent + leave)) * 100);
+  const rate = present + absent + leave ? Math.round((present / (present + absent + leave)) * 100) : 0;
   const closing = pendingWork.filter((p) => p.state === "Closes today").length;
   const quizzes = pendingWork.filter((p) => p.kind !== "Homework").length;
   const homework = pendingWork.length - quizzes;
-  const r = latestResult;
-  const pct = Math.round((r.score / r.total) * 100);
-  const diff = pct - r.classAverage;
 
   return (
-    <div className="grid gap-5 sm:grid-cols-2 lg:gap-6 xl:grid-cols-3 sm:max-xl:[&>:last-child]:col-span-2">
+    <div className="grid gap-5 sm:grid-cols-2 lg:gap-6">
       <Kpi fill label="Term Attendance" icon="M8 3v3 M16 3v3 M4 7h16v13H4z M8 14l2.5 2.5L16 11">
         <div className="flex items-center gap-4">
           <Ring percent={rate} label={`${rate}% attendance this term`} />
@@ -44,25 +41,6 @@ export function KpiRow() {
         </div>
       </Kpi>
 
-      <Kpi fill label="Latest Result" icon="M4 19V5 M4 19h16 M8 15l3-4 3 2 5-6">
-        <p className={big}>
-          {r.score}/{r.total} <span className={sub}>{pct}%</span>
-        </p>
-        <div className="grid gap-1.5">
-          <span className="flex items-center justify-between gap-2 text-[.82rem]">
-            <span className="truncate font-semibold text-ink/70">{r.title}</span>
-            <span className="shrink-0 text-ink/50">{r.gradedOn}</span>
-          </span>
-          <Bar value={pct} label={`${r.title}: ${pct}%`} />
-        </div>
-        <p className="text-[.82rem] text-ink/60">
-          Class average <strong className="text-ink">{r.classAverage}%</strong>
-          <span className={`ml-2 font-bold ${diff >= 0 ? "text-ok" : "text-danger"}`}>
-            {diff >= 0 ? "+" : ""}
-            {diff} pts
-          </span>
-        </p>
-      </Kpi>
     </div>
   );
 }

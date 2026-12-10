@@ -29,7 +29,7 @@ const addIcon = "M3 9l9-5 9 5-9 5z M7 11.5V16c0 1.5 2.2 3 5 3 M19 14v6 M16 17h6"
 // Onboarding methods shown at the top of the Add Student form.
 const methods = [
   ["invite", "Invite link", "Email a one-time link; the student or guardian sets their own password.", inviteIcon],
-  ["profile", "Create student profile", "Fill in the full profile now: class, guardian and contact details.", addIcon],
+  ["profile", "Create student profile", "Fill in the full profile now; an invite link is emailed so the student can set a password.", addIcon],
 ] as const;
 
 function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {

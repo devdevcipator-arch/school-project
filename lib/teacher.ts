@@ -104,11 +104,9 @@ export function loadTeacherIdentity(me: { name: string; classTeacher: string | n
   });
 }
 
-/** Today for the signed-in teacher. Classes remaining needs a timetable, which the platform does not store. */
+/** Today for the signed-in teacher. */
 export const teacherToday = {
   checkIn: "",
-  classesRemaining: 0,
-  classesTotal: 0,
 };
 
 export const teacherNotifications: { text: string; tone: "warn" | "danger"; when: string }[] = [];
@@ -118,8 +116,6 @@ export const teacherNotifications: { text: string; tone: "warn" | "danger"; when
 export type ClassOverview = {
   id: string;
   label: string;
-  curriculum: number; // % of syllabus covered
-  performanceIndex: number; // 0-100
   attendance: { present: number; absent: number; leave: number; updatedAt: string };
   absentees: { name: string; roll: string; note: string; tone: Tone }[];
   resources: { books: number; guides: number; materials: number };
@@ -169,8 +165,6 @@ export async function loadClassOverview() {
   classOverviews.push({
     id: section.section,
     label: section.label,
-    curriculum: 0,
-    performanceIndex: 0,
     attendance: { present, absent, leave, updatedAt: at ? ampm(at) : "not yet" },
     absentees,
     resources: {

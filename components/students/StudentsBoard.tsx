@@ -321,12 +321,15 @@ export default function StudentsBoard() {
   const enroll = async (input: EnrollInput, from: PendingStudent | null) => {
     let s: Student;
     try {
-      const q = from
-        ? supabase.from("students").update({ ...studentRow(input), pending: false }).eq("id", from.id)
-        : supabase.from("students").insert(studentRow(input));
-      const { data, error } = await q.select(STUDENT_COLUMNS).single();
-      if (error) throw new Error(error.code === "23505" ? "A student with this email or roll number already exists." : error.message);
-      s = toStudent(data as StudentRow);
+      if (from) {
+        // Joined through an invite: the login exists, so complete the profile.
+        const { data, error } = await supabase.from("students").update({ ...studentRow(input), pending: false }).eq("id", from.id).select(STUDENT_COLUMNS).single();
+        if (error) throw new Error(error.code === "23505" ? "A student with this email or roll number already exists." : error.message);
+        s = toStudent(data as StudentRow);
+      } else {
+        // New profile: create it with a login and email the student an invite to set their password.
+        s = toStudent(await createPerson<StudentRow>("student", "invite", studentRow(input)));
+      }
       // Bills the new student from this month.
       await supabase.rpc("ensure_fee_year");
     } catch (e) {
@@ -336,7 +339,7 @@ export default function StudentsBoard() {
     commit([...list, s]);
     if (from) commitPending(pending.filter((p) => p.id !== from.id));
     switchTab("profiles");
-    setToast({ text: `${s.name} enrolled in ${sectionLabel(s.section)} as Roll No. ${s.rollNo}.` });
+    setToast({ text: from ? `${s.name} enrolled in ${sectionLabel(s.section)} as Roll No. ${s.rollNo}.` : `${s.name} enrolled in ${sectionLabel(s.section)} as Roll No. ${s.rollNo}. Invite link sent to ${s.email}.` });
   };
   const invite = async (draft: PendingStudent) => {
     let p: PendingStudent;

@@ -144,18 +144,3 @@ export function teachesGrade(t: Teacher, grade: string) {
   return t.classes.includes(grade) || (t.classTeacher !== null && gradeOf(t.classTeacher) === grade);
 }
 
-export const days = ["Mon", "Tue", "Wed", "Thu", "Fri"];
-export const periods = ["08:00", "08:45", "09:30", "10:30", "11:15", "12:00"];
-
-/** Deterministic weekly timetable from a teacher's subjects and classes (mock until the timetable module exists). */
-export function weeklySchedule(t: Teacher): (null | { subject: string; cls: string })[][] {
-  const cls = t.classTeacher ? [t.classTeacher, ...t.classes.map((g) => `${g.replace("Grade ", "")}-A`).filter((c) => c !== t.classTeacher)] : t.classes.map((g) => `${g.replace("Grade ", "")}-A`);
-  const seed = [...t.id].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7);
-  return days.map((_, d) =>
-    periods.map((_, p) => {
-      if ((p + d + seed) % 4 === 3 || !cls.length) return null; // free period
-      const k = d * periods.length + p + seed;
-      return { subject: t.subjects[k % t.subjects.length], cls: cls[k % cls.length] };
-    }),
-  );
-}

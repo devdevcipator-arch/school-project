@@ -56,7 +56,7 @@ function snapshot(): Reply {
   const live = seedAssessments(now).filter((a) => mine.includes(a.section) && a.status === "live");
   const toMark = live.filter((a) => !a.autoGraded).reduce((n, a) => n + seedSubmissions(a, rosterOf(a.section)).filter((s) => s.state !== "none" && s.score === null).length, 0);
   return {
-    text: `Good day, ${teacher.firstName}. Here is today across ${classList}. You checked in at ${teacherToday.checkIn} and have ${teacherToday.classesRemaining} of ${teacherToday.classesTotal} classes left.`,
+    text: `Good day, ${teacher.firstName}. Here is today across ${classList}. You checked in at ${teacherToday.checkIn}.`,
     tools: ["class attendance", "assessments", "my attendance"],
     blocks: [
       {
