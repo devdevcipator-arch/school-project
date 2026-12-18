@@ -24,7 +24,7 @@ export default function EcosystemVisual() {
         <span className="size-2.5 shrink-0 rounded-full bg-accent" />
         <span className="size-2.5 shrink-0 rounded-full bg-accent/50" />
         <span className="size-2.5 shrink-0 rounded-full bg-accent/50" />
-        <span className="ml-3 text-[.8rem] font-semibold text-ink/60">One school · One connected system</span>
+        <span className="ml-3 text-[.8rem] font-semibold text-ink/70">One school · One connected system</span>
         <span className="ml-auto flex items-center gap-1.5 rounded-full bg-accent/20 px-2.5 py-1 text-[.72rem] font-bold text-primary">
           <span className="size-1.5 animate-pulse rounded-full bg-ok" />
           Live
@@ -85,7 +85,7 @@ export default function EcosystemVisual() {
         {stats.map((s, i) => (
           <div key={s.label} className={`px-3 py-3.5 text-center ${i > 0 ? "border-l border-ink/10" : ""}`}>
             <strong className="block bg-linear-135 from-primary to-accent bg-clip-text text-[1.1rem] font-extrabold text-transparent">{s.value}</strong>
-            <span className="text-[.74rem] text-ink/60">{s.label}</span>
+            <span className="text-[.74rem] text-ink/70">{s.label}</span>
           </div>
         ))}
       </div>

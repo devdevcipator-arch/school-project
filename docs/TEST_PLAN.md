@@ -2,6 +2,34 @@
 
 As of 2026-12-18
 
+## Progress
+
+Run everything with `npm run test:all`, or one layer at a time:
+
+| Command | Layer | Tests | Result (2026-12-18) |
+| --- | --- | --- | --- |
+| `npm run typecheck`, `npm run lint` | Static | whole repo | Passing |
+| `npm run test:rules` | Design rules: no em-dash, no money amounts | 198 source files | Passing |
+| `npm test` | Unit (Vitest), `tests/unit/` | 41 | Passing |
+| `npm run test:e2e` | Browser (Playwright), `tests/e2e/` (run `npm run build` first) | 85 | Passing |
+
+What the 85 browser tests cover today:
+
+- Public pages (/, /about, /contact, /login, /signup): load with no errors, no money or em-dash in rendered text, axe accessibility, no sideways scroll at 375/768/1440 px, at most 2 background images, transparent header with a single Login
+- Auth: logged-out visits to 10 portal URLs go to /login; wrong password and empty fields show errors
+- API: `/api/people` (POST, PATCH, DELETE) and `/api/reminders` return 403 with no token or a fake token
+- RLS (read-only probe): an anonymous visitor reads zero rows from 27 tables
+
+Bugs the tests found and fixed: low colour contrast on /about (4 labels) and on the /contact role dropdown.
+
+Still blocked, needs a separate test Supabase project (never production):
+
+- pgTAP RLS matrix per role and per school (section 4)
+- Logged-in role journeys (section 5, rows 1, 3 to 20) and seed data (section 3)
+- Lighthouse budgets on portal homes
+
+CI: `.github/workflows/tests.yml` runs all of the above on every push to main. It needs the repo secrets `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`.
+
 ## 1. Goals and scope
 
 The goal is to prove that every school sees only its own data, every role can finish its daily work, and no release reaches Vercel production with a red check. The plan covers the Next.js app (public pages, auth, onboarding, three portals) and the Supabase backend (tables, RLS policies, RPC functions).

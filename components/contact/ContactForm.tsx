@@ -149,7 +149,7 @@ export default function ContactForm() {
         </Field>
         <Field id="role" label="Role" error={errors.role}>
           <div className="relative">
-            <select id="role" name="role" value={fields.role} onChange={update("role")} className={`${fieldClass("role")} cursor-pointer appearance-none pr-10 ${fields.role ? "" : "text-ink/40"}`} {...aria("role")}>
+            <select id="role" name="role" value={fields.role} onChange={update("role")} className={`${fieldClass("role")} cursor-pointer appearance-none pr-10 ${fields.role ? "" : "text-ink/65"}`} {...aria("role")}>
               <option value="" disabled>Select your role</option>
               {roles.map((r) => (
                 <option key={r} value={r} className="text-ink">{r}</option>
